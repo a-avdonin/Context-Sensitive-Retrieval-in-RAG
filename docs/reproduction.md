@@ -31,10 +31,15 @@ arag index
 
 ## MTRAG
 
-Команды ниже рассчитаны на Bash или Zsh и отдельный пустой каталог прогонов при воспроизведении с нуля. Сначала запустите 18 стратегий и сохраните выбор оракула. Затем расширьте поиск до 30 стратегий, включая CHIQ и человеческие формулировки. Такой порядок воспроизводит строку оракула в README.
+Команды рассчитаны на Bash или Zsh и пустой каталог `runs/` при воспроизведении с нуля. Сначала сохраните оракул по 12 стратегиям для README. Затем добавьте `user_concat` для оракула по 18 стратегиям из подробного отчёта и расширьте поиск до 30 стратегий.
 
 ```bash
-arag run --dataset mtrag --strategies {last,user_concat,llm_rewrite}:{bm25,dense,hybrid}{,+rerank}
+arag run --dataset mtrag --strategies {last,llm_rewrite}:{bm25,dense,hybrid}{,+rerank}
+arag oracle --dataset mtrag
+arag route --dataset mtrag --router oracle
+mv runs/mtrag_routes/oracle.jsonl runs/mtrag_routes/oracle_12.jsonl
+
+arag run --dataset mtrag --strategies user_concat:{bm25,dense,hybrid}{,+rerank}
 arag oracle --dataset mtrag
 for router in oracle oracle_cheap; do
   arag route --dataset mtrag --router "$router"
@@ -45,41 +50,51 @@ arag analyze --dataset mtrag
 for strategy in last:bm25 last:dense last:hybrid+rerank llm_rewrite:dense+rerank; do
   arag route --dataset mtrag --router fixed --fixed "$strategy"
 done
-for router in rule llm_nohist llm_hist adaptive_rag; do
+for router in rule llm_nohist llm_nohist_rewrite llm_hist adaptive_rag; do
   arag route --dataset mtrag --router "$router"
 done
 
 arag answer --dataset mtrag --k 5 --run \
   runs/mtrag/{last__bm25,last__dense,last__dense+rerank,last__hybrid+rerank}.jsonl \
   runs/mtrag/{llm_rewrite__dense+rerank,llm_rewrite__hybrid+rerank,chiq__dense+rerank,gold_rewrite__dense+rerank}.jsonl \
-  runs/mtrag_routes/{rule,llm_nohist,llm_hist,adaptive_rag,oracle}.jsonl
+  runs/mtrag_routes/{rule,llm_nohist,llm_nohist_rewrite,llm_hist,adaptive_rag,oracle,oracle_12}.jsonl
 ```
 
-Ожидаются ответы 13 систем по 777 задачам с qrels, включая 675 последующих ходов. Отдельная команда `arag judge-calibrate --out runs/judge_calibration_qwen_v2.md` проверяет судью на ответах с человеческими оценками. [Калибровка v2](results/judge_calibration_qwen_v2.md)
+Ожидаются ответы 15 конфигураций по 777 задачам с qrels, включая 675 последующих ходов. Отдельная команда `arag judge-calibrate --out runs/judge_calibration_qwen_v2.md` проверяет судью на ответах с человеческими оценками. [Калибровка v2](results/judge_calibration_qwen_v2.md)
 
 ## MTRAG-UN
 
-Сохраните решения оракула по 12 исходным конфигурациям до запуска CHIQ. Для переноса нужны сохранённые прогоны трёх уровней Adaptive-RAG из блока MTRAG.
+Сохраните решения оракула по тем же 12 конфигурациям перед запуском `user_concat` и CHIQ. Всего получается 24 общие фиксированные стратегии.
 
 ```bash
 arag run --dataset mtragun --strategies {last,llm_rewrite}:{bm25,dense,hybrid}{,+rerank}
 arag oracle --dataset mtragun
 arag route --dataset mtragun --router oracle
-arag run --dataset mtragun --strategies chiq:dense+rerank
+arag run --dataset mtragun --strategies {user_concat,chiq}:{bm25,dense,hybrid}{,+rerank}
 
 arag route --dataset mtragun --router fixed --fixed llm_rewrite:dense+rerank
 for router in rule llm_nohist llm_hist llm_nohist_rewrite adaptive_rag; do
   arag route --dataset mtragun --router "$router"
 done
-arag route --dataset mtragun --router adaptive_rag --train-dataset mtrag
-
 arag answer --dataset mtragun --k 5 --run \
   runs/mtragun/{last__bm25,last__dense,last__dense+rerank,last__hybrid+rerank}.jsonl \
   runs/mtragun/{llm_rewrite__dense+rerank,llm_rewrite__hybrid+rerank,chiq__dense+rerank}.jsonl \
-  runs/mtragun_routes/{rule,llm_nohist,llm_nohist_rewrite,llm_hist,adaptive_rag,adaptive_rag_from_mtrag,oracle}.jsonl
+  runs/mtragun_routes/{rule,llm_nohist,llm_nohist_rewrite,llm_hist,adaptive_rag,oracle}.jsonl
 ```
 
-Сводка включает 14 систем. Для переноса ожидаются 303 ответа, включая 283 последующих хода. Для остальных систем — 332 ответа, включая 309 последующих ходов.
+Ожидаются ответы 13 конфигураций по 332 задачам с qrels, включая 309 последующих ходов.
+
+## Перенос Adaptive-RAG
+
+Запустите после подготовки фиксированных стратегий на обоих датасетах. После исключения общих диалогов ожидается 581 ответ на MTRAG (507 последующих ходов) и 303 ответа на MTRAG-UN (283 последующих хода).
+
+```bash
+arag route --dataset mtrag --router adaptive_rag --train-dataset mtragun
+arag answer --dataset mtrag --k 5 --run runs/mtrag_routes/adaptive_rag_from_mtragun.jsonl
+
+arag route --dataset mtragun --router adaptive_rag --train-dataset mtrag
+arag answer --dataset mtragun --k 5 --run runs/mtragun_routes/adaptive_rag_from_mtrag.jsonl
+```
 
 ## Сводки и парные тесты
 
@@ -96,12 +111,14 @@ for ds in mtrag mtragun; do
 done
 ```
 
-Для контроля истории на MTRAG-UN замените базу на `route/llm_nohist_rewrite` и прочитайте строку `route/llm_hist`. Для переноса сравните `route/adaptive_rag_from_mtrag` с базой `route/adaptive_rag`. Для Completeness добавьте к `answers-summary` аргумент `--metric completeness`. [Интерпретация парных тестов](methodology.md#значимость)
+Для контроля истории на каждом датасете замените базу на `route/llm_nohist_rewrite` и прочитайте строку `route/llm_hist`. Для переноса используйте базу `route/adaptive_rag` и строку `route/adaptive_rag_from_mtragun` на MTRAG или `route/adaptive_rag_from_mtrag` на MTRAG-UN. Для этих пар смотрите столбец `p`. Для Completeness добавьте к `answers-summary` аргумент `--metric completeness`. [Интерпретация парных тестов](methodology.md#значимость)
 
 ## Файлы прогонов и повторный запуск
 
 Поиск сохраняется в `runs/<dataset>/`, выбор роутера — в `runs/<dataset>_routes/`, ответы и оценки судьи — в `runs/<dataset>_answers/`. В имени файла стратегии двоеточие заменяется на `__`. CSV-сводки находятся непосредственно в `runs/`. Поля `n` и `judged` показывают число ответов и число валидных оценок. В Git хранятся отчёты, а данные, индексы, кэш и JSONL-прогоны остаются локально.
 
-Для обновления таблиц по готовым JSONL достаточно блока со сводками. Если имеются только поисковые прогоны, начните с соответствующей команды `arag answer`. Готовый выбор оракула используйте из `<dataset>_routes/oracle.jsonl`: команда `arag oracle` при повторном запуске строит метки по всем стратегиям, доступным в этот момент.
+Для обновления таблиц по готовым JSONL достаточно блока со сводками. Если имеются только поисковые прогоны, начните с соответствующей команды `arag answer`. Оракул по 12 конфигурациям сохранён в `mtrag_routes/oracle_12.jsonl` и `mtragun_routes/oracle.jsonl`. При повторном вызове `arag oracle` строит метки по всем фиксированным прогонам, доступным на момент запуска.
 
-Для пилота задайте отдельный `runs_dir` в копии конфигурации и используйте `arag --config <файл> <команда>`: команда `run` пропускает существующие файлы. Для новых замеров задержки используйте отдельный `cache_dir` и `--workers 1` на этапах с LLM. При смене корпуса или параметров индексации перестройте индексы в новом каталоге кэша.
+Для пилота задайте отдельный `runs_dir` в копии конфигурации и используйте `arag --config <файл> <команда>`. Команда `run` пропускает существующие JSONL. При смене моделей или настроек используйте новый каталог прогонов и совместимый кэш. Имена моделей в конфигурации — идентификаторы лабораторного API. Серверную версию модели и окружение имеет смысл фиксировать отдельно при повторении.
+
+Для сопоставления задержек зафиксируйте одинаковые оборудование, сервер и параллелизм. `--workers 1` устанавливает последовательные вызовы на поддерживающих его этапах. Для эмбеддингов Adaptive-RAG задайте `llm.workers: 1` в конфигурации. Отдельный `cache_dir` исключает повторное использование старых времён. При смене корпуса или параметров индексации перестройте индексы. Для прямой оценки времени ответа измеряйте полный запрос от выбора стратегии до получения ответа. Показатели README рассчитаны по сохранённым длительностям этапов поиска.
