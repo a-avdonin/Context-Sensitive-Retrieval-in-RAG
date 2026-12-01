@@ -41,7 +41,7 @@ def _passages(texts: list[str], max_chars: int) -> str:
     return "\n\n".join(f"[{i + 1}] {t[:max_chars]}" for i, t in enumerate(texts)) or "(no passages retrieved)"
 
 
-def generate(llm: LLM, model: str, task: Task, doc_ids: list[str], corpus: dict[str, str], max_turns: int = 6):
+def generate(llm: LLM, model: str, task: Task, doc_ids: list[str], corpus: dict[str, str], max_turns: int | None = 6):
     prompt = GEN_PROMPT.format(passages=_passages([corpus[d] for d in doc_ids], PASSAGE_CHARS),
                                history=format_history(task.turns, max_turns))
     r = llm.chat(model, [{"role": "user", "content": prompt}], max_tokens=512)
@@ -60,7 +60,7 @@ def clean_scores(d: dict) -> dict:
 
 
 def judge_texts(llm: LLM, model: str, turns: list[dict], reference: str, answer: str, passages: list[str],
-                max_turns: int = 6) -> tuple[dict, object]:
+                max_turns: int | None = 6) -> tuple[dict, object]:
     """Судья по готовым текстам: используется и для наших ответов, и для калибровки на human-оценках."""
     prompt = JUDGE_PROMPT.format(history=format_history(turns, max_turns), passages=_passages(passages, PASSAGE_CHARS),
                                  reference=reference.strip() or "(no reference)", answer=answer.strip() or "(empty)")
@@ -69,6 +69,6 @@ def judge_texts(llm: LLM, model: str, turns: list[dict], reference: str, answer:
 
 
 def judge(llm: LLM, model: str, task: Task, answer: str, doc_ids: list[str], corpus: dict[str, str],
-          max_turns: int = 6) -> tuple[dict, object]:
+          max_turns: int | None = 6) -> tuple[dict, object]:
     return judge_texts(llm, model, task.turns, (task.meta.get("targets") or [""])[0], answer,
                        [corpus[d] for d in doc_ids], max_turns)

@@ -114,7 +114,7 @@ Answer with JSON only: {{"retriever": "bm25|dense|hybrid", "rerank": bool, "reas
 
 
 class LLMRouter:
-    def __init__(self, llm: LLM, model: str, use_history: bool, max_history_turns: int = 6,
+    def __init__(self, llm: LLM, model: str, use_history: bool, max_history_turns: int | None = 6,
                  fallback: str = "last:dense", *, allow_rewrite: bool = False):
         self.llm, self.model, self.use_history = llm, model, use_history
         self.max_turns, self.fallback = max_history_turns, fallback

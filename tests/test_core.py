@@ -46,6 +46,16 @@ def test_query_modes():
     assert "What is NAV?" in llm.calls[0]
 
 
+def test_full_history_profile():
+    t = task("first", "second", "third", "fourth", "current")
+    llm = FakeLLM("standalone question")
+    qb = QueryBuilder(llm, "m", max_history_turns=None, user_concat_max_turns=None)
+    qb.build(t, "llm_rewrite")
+    assert "USER: first\nAGENT: answer" in llm.calls[0]
+    assert qb.build(t, "user_concat").text == "first second third fourth current"
+    assert QueryBuilder().build(t, "user_concat").text == "third fourth current"
+
+
 def test_rule_router():
     r = RuleRouter()
     assert r.route(task("What is the capital gains tax rate in the US?")).strategy == r.first_turn
@@ -166,6 +176,28 @@ def test_llm_cache_threadsafe(tmp_path, monkeypatch):
     llm.chat("m", [{"role": "user", "content": "empty"}])
     llm.chat("m", [{"role": "user", "content": "empty"}])  # пустой обрезанный ответ не кэшируется
     assert len(calls) == n + 2
+
+
+def test_llm_completion_budget_and_reasoning(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from arag.llm import LLM
+
+    extra_body = {"chat_template_kwargs": {"enable_thinking": True}}
+    llm = LLM("http://x/v1", "k", str(tmp_path), extra_body=extra_body, max_completion_tokens=10000)
+
+    def create(**kw):
+        assert kw["max_tokens"] == 10000
+        assert kw["extra_body"] == extra_body
+        message = SimpleNamespace(content="final JSON", reasoning_content="reasoning")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")],
+                               usage=SimpleNamespace(prompt_tokens=10, completion_tokens=400))
+
+    monkeypatch.setattr(llm.client.chat.completions, "create", create)
+    messages = [{"role": "user", "content": "x"}]
+    result = llm.chat("m", messages, max_tokens=200)
+    assert result.text == "final JSON" and result.has_reasoning and result.completion_tokens == 400
+    assert llm.chat("m", messages, max_tokens=128).cached
 
 
 class FakeEmbedLLM:

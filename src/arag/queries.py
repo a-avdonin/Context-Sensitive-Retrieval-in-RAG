@@ -86,17 +86,20 @@ def qa_pairs(turns: list[dict]) -> list[tuple[str, str]]:
 
 
 class QueryBuilder:
-    def __init__(self, llm: LLM | None = None, model: str | None = None, max_history_turns: int = 6,
-                 chiq_answer_chars: int = 600):
+    def __init__(self, llm: LLM | None = None, model: str | None = None, max_history_turns: int | None = 6,
+                 chiq_answer_chars: int = 600, *, user_concat_max_turns: int | None = 3):
         self.llm, self.model, self.max_turns = llm, model, max_history_turns
         self.chiq_answer_chars = chiq_answer_chars
+        self.user_concat_max_turns = user_concat_max_turns
 
     def build(self, task: Task, mode: str) -> Query:
         if mode == "last":
             return Query(task.query)
         if mode == "user_concat":
             users = [t["text"].strip() for t in task.turns if t["speaker"] == "user"]
-            return Query(" ".join(users[-3:]))
+            if self.user_concat_max_turns is not None:
+                users = users[-self.user_concat_max_turns:]
+            return Query(" ".join(users))
         if mode == "gold_rewrite":
             return Query(task.gold_rewrite or task.query)
         if mode == "llm_rewrite":

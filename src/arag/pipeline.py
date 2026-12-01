@@ -50,7 +50,8 @@ class Engine:
 
     def __init__(self, cfg: dict, llm=None):
         self.cfg, self.llm = cfg, llm
-        self.qb = QueryBuilder(llm, cfg["llm"]["rewrite_model"], cfg["llm"]["max_history_turns"])
+        self.qb = QueryBuilder(llm, cfg["llm"]["rewrite_model"], cfg["llm"]["max_history_turns"],
+                               user_concat_max_turns=cfg.get("retrieval", {}).get("user_concat_max_turns", 3))
         self._bm25, self._dense, self._reranker = {}, {}, None
 
     def corpus(self, domain: str) -> dict[str, str]:

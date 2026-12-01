@@ -8,7 +8,7 @@ from tqdm import tqdm
 
 from .config import load_config
 from .data import DOMAINS, held_out_dialogues, load_tasks
-from .llm import LLM, parallel_map
+from .llm import LLM, parallel_map, strip_think
 from .metrics import aggregate, per_query, read_jsonl, records_to_run, write_jsonl
 from .pipeline import Engine, Strategy, all_strategies, record_to_dict
 from .queries import LLM_QUERY_MODES
@@ -26,7 +26,7 @@ def cost_rank(strategy: str) -> float:
 def _llm(cfg):
     c = cfg["llm"]
     return LLM(c["base_url"], c["api_key"], cfg["cache_dir"], c["temperature"], c.get("timeout", 120),
-               c.get("max_retries", 5), c.get("extra_body"))
+               c.get("max_retries", 5), c.get("extra_body"), max_completion_tokens=c.get("max_completion_tokens"))
 
 
 def _workers(cfg, args) -> int:
@@ -173,6 +173,12 @@ def cmd_oracle(cfg, args):
     tasks, qrels = _tasks(cfg, args)
     by = {t.task_id: t for t in tasks}
     runs = _load_runs(cfg, args.dataset)
+    if args.strategies:
+        selected = _strategies(args.strategies)
+        missing = [strategy for strategy in selected if strategy not in runs]
+        if missing:
+            raise SystemExit(f"Нет поисковых прогонов для оракула: {', '.join(missing)}")
+        runs = {strategy: runs[strategy] for strategy in selected}
     metric = cfg["eval"]["oracle_metric"]
     per_strategy = {s: per_query(qrels, records_to_run([r for r in recs if r["task_id"] in by]),
                                  cfg["eval"]["k_values"]) for s, recs in runs.items()}
@@ -551,7 +557,7 @@ def cmd_rerank_check(cfg, args):
 
 
 def cmd_llm_check(cfg, args):
-    """Без кэша: список моделей, тестовые rewrite и JSON-ответ роутера для каждой модели."""
+    """Без кэша: проверка API и моделей в настроенных ролях."""
     from .data import Task
     from .queries import QueryBuilder
     from .routers import LLMRouter
@@ -567,7 +573,7 @@ def cmd_llm_check(cfg, args):
         print(f"/v1/models: {len(available)} моделей\n  " + "\n  ".join(available) + "\n")
     except Exception as e:  # noqa: BLE001
         print(f"/v1/models: ОШИБКА {e!r}\nПроверьте LLM_BASE_URL, LLM_API_KEY и доступ к сети (VPN).")
-        return
+        raise SystemExit(1) from e
 
     roles = {r: c[f"{r}_model"] for r in ("rewrite", "router", "generator", "judge")}
     models = args.models or list(dict.fromkeys(roles.values()))
@@ -588,22 +594,25 @@ def cmd_llm_check(cfg, args):
         try:
             r = llm.chat(m, [{"role": "user", "content": "Reply with exactly one word: OK"}], max_tokens=64,
                          use_cache=False)
-            think = "<think>" in r.text or "</think>" in r.text
+            think = r.has_reasoning or "<think>" in r.text or "</think>" in r.text
             print(f"  ping: {r.text.strip()[:60]!r}  {r.latency_ms:.0f} ms, tokens {r.prompt_tokens}+"
                   f"{r.completion_tokens}, finish={r.finish_reason}{'  [в ответе есть thinking]' if think else ''}")
             if r.finish_reason == "length" or think:
                 print("  ! модель рассуждает (thinking): ответы будут медленными и могут обрезаться по max_tokens.")
+            ok_all &= bool(strip_think(r.text)) and r.finish_reason != "length"
 
             class NoCache:  # тестовые вызовы мимо кэша
                 def chat(self, model, messages, max_tokens=512, **kw):
                     return llm.chat(model, messages, max_tokens, use_cache=False, **kw)
 
-            q = QueryBuilder(NoCache(), m).build(task, "llm_rewrite")
-            print(f"  rewrite: {q.text!r}  {q.latency_ms:.0f} ms, completion {q.completion_tokens} tok")
-            route = LLMRouter(NoCache(), m, use_history=True).route(task)
-            parsed = route.rationale != "parse_error"
-            print(f"  router JSON: {'OK' if parsed else 'НЕ РАЗОБРАН'} → {route.strategy}  ({route.rationale[:60]})")
-            ok_all &= parsed
+            if "rewrite" in used_by or args.models:
+                q = QueryBuilder(NoCache(), m, c["max_history_turns"]).build(task, "llm_rewrite")
+                print(f"  rewrite: {q.text!r}  {q.latency_ms:.0f} ms, completion {q.completion_tokens} tok")
+            if "router" in used_by or args.models:
+                route = LLMRouter(NoCache(), m, use_history=True, max_history_turns=c["max_history_turns"]).route(task)
+                parsed = route.rationale != "parse_error"
+                print(f"  router JSON: {'OK' if parsed else 'НЕ РАЗОБРАН'} → {route.strategy}  ({route.rationale[:60]})")
+                ok_all &= parsed
         except Exception as e:  # noqa: BLE001
             ok_all = False
             msg = repr(e)
@@ -639,6 +648,8 @@ def cmd_llm_check(cfg, args):
                 print(f"  ОШИБКА: {repr(e)[:400]}")
                 print("  ! если ошибка про длину/размер — уменьшите dense.max_chars или dense.batch_size")
     print("\nвсё готово к прогонам" if ok_all else "\nесть проблемы, см. выше")
+    if not ok_all:
+        raise SystemExit(1)
 
 
 def main():
@@ -680,6 +691,7 @@ def main():
     sp = sub.add_parser("oracle", help="лучшая стратегия на каждый запрос и верхняя граница")
     common(sp)
     sp.add_argument("--eps", type=float, default=0.05, help="допуск для cost-aware оракула")
+    sp.add_argument("--strategies", nargs="+", help="ограничить оракула выбранными фиксированными прогонами")
 
     sp = sub.add_parser("analyze", help="анализ датасета, срезов и оракула → markdown")
     common(sp)
