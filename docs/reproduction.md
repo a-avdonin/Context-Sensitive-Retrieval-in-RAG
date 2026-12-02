@@ -113,7 +113,7 @@ done
 )
 ```
 
-На MTRAG ожидаются 30 фиксированных стратегий и 13 route-файлов, на MTRAG-UN — 24 и 10 соответственно. Шесть вариантов `gold_rewrite` применяются на MTRAG, где есть человеческие переформулировки. `oracle_12` выбирает из одинаковых 12 конфигураций, а `oracle` и `oracle_cheap` учитывают расширенный набор.
+Основной блок строит 30 фиксированных стратегий и 13 route-файлов на MTRAG, 24 и 10 на MTRAG-UN. [Каскады](#каскад-с-выборочным-chiq) и [выбор ретривера](#rule-based-с-выбором-ретривера) добавляют ещё по пять route-файлов к каждому датасету. Шесть вариантов `gold_rewrite` применяются на MTRAG, где есть человеческие переформулировки. `oracle_12` выбирает из одинаковых 12 конфигураций, а `oracle` и `oracle_cheap` учитывают расширенный набор.
 
 Ключ кэша chat-вызовов включает промпт, температуру, лимит генерации и параметры thinking. Совпадающие эмбеддинги и оценки реранкера могут повторно использоваться из кэша. Совпадающие вызовы генерации и судьи повторно используются внутри этапа оценки.
 
@@ -124,4 +124,51 @@ done
 ```bash
 source .env
 arag judge-calibrate --out runs/judge_calibration_full_history.md
+```
+
+## Каскад с выборочным CHIQ
+
+Для эксперимента нужны сохранённые `llm_rewrite:hybrid+rerank` и `chiq:hybrid` на обоих датасетах. Команды переиспользуют эти выдачи. `llm_chiq` вызывает модель для решения о подключении CHIQ, а `arag answer` генерирует и оценивает ответы по итоговым пассажам. [Результаты поисковой проверки](results/mtragun.md#каскад-с-выборочным-chiq)
+
+```bash
+source venv/bin/activate
+source .env
+
+arag route --dataset mtrag --router chiq_random --chiq-rate 0.517037037
+arag route --dataset mtragun --router chiq_random --chiq-rate 0.488673139
+
+for ds in mtrag mtragun; do
+  arag route --dataset "$ds" --router chiq_ridge
+  arag route --dataset "$ds" --router chiq_always
+  arag route --dataset "$ds" --router llm_chiq
+  arag answer --dataset "$ds" --k 5 --run \
+    "runs/${ds}_routes/chiq_ridge.jsonl" "runs/${ds}_routes/llm_chiq.jsonl" \
+    "runs/${ds}_routes/chiq_random.jsonl" "runs/${ds}_routes/chiq_always.jsonl"
+  arag routes-summary --dataset "$ds" --slice later_turns
+  case "$ds" in
+    mtrag)   chiq_baseline='chiq:dense+rerank' ;;
+    mtragun) chiq_baseline='chiq:hybrid' ;;
+  esac
+  for baseline in "$chiq_baseline" route/adaptive_rag; do
+    arag significance --dataset "$ds" --slice later_turns --baseline "$baseline"
+    arag answers-summary --dataset "$ds" --slice later_turns --baseline "$baseline"
+    arag answers-summary --dataset "$ds" --slice later_turns --baseline "$baseline" --metric completeness
+  done
+done
+```
+
+Указанные доли случайного выбора дают столько же вызовов CHIQ, сколько регрессия при стандартном пороге. Если меняете порог или сравниваете со своим `llm_chiq`, подставьте фактическую долю из столбца `chiq_rate`. Для `llm_chiq` доля определяется решениями модели. Время поиска в этом эксперименте рассчитано по длительностям сохранённых этапов и добавленной стоимости решения роутера.
+
+## Rule-based с выбором ретривера
+
+Для сравнения с `rule` используйте те же сохранённые прогоны `last` и `llm_rewrite` для BM25 и dense с реранкером. При наличии всех четырёх выдач `route` работает локально. [Правило выбора](methodology.md#роутеры-этап-4)
+
+```bash
+for ds in mtrag mtragun; do
+  arag route --dataset "$ds" --router rule_bm25_dense
+  arag answer --dataset "$ds" --k 5 --run "runs/${ds}_routes/rule_bm25_dense.jsonl"
+  arag routes-summary --dataset "$ds" --slice later_turns
+  arag significance --dataset "$ds" --slice later_turns --baseline route/rule
+  arag answers-summary --dataset "$ds" --slice later_turns --baseline route/rule
+done
 ```

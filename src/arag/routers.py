@@ -2,6 +2,7 @@
 
 fixed        — один пайплайн для всех запросов
 rule         — эвристики по запросу и истории: переписывать только зависимые от контекста вопросы
+rule_bm25_dense — эвристики rule для rewrite и выбор BM25 или dense с включённым реранкером
 llm_nohist   — LLM видит только последний вопрос (аналог Adaptive-RAG: адаптация по сложности)
 llm_hist     — LLM видит вопрос и историю, решает про rewrite, ретривер и reranking
 llm_nohist_rewrite — контроль для llm_hist с пустым полем истории и теми же действиями
@@ -70,6 +71,27 @@ class RuleRouter:
         if not (f["anaphora"] or f["short"] or f["no_question"]):
             return Route(self.standalone, rationale="standalone")
         return Route(self.dependent, rationale=",".join(k for k, v in f.items() if v))
+
+
+LITERAL_PHRASE = re.compile(r'"[^"\n]{2,}"|“[^”\n]{2,}”|`[^`\n]{2,}`')
+EXACT_IDENTIFIER = re.compile(
+    r"\b(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Za-z]{2,12}-\d[\w.-]*|[A-Z]{1,5}\d{3,6})\b"
+)
+NUMBERED_CODE = re.compile(r"\b(?:HTTP|RFC|(?:error|status)\s+code)\s*[:#]?\s*\d{2,5}\b", re.I)
+
+
+class RuleBM25DenseRouter(RuleRouter):
+    """Выбирает BM25 для буквальных фраз и идентификаторов, сохраняя решение о переписывании."""
+
+    def route(self, task: Task) -> Route:
+        route = super().route(task)
+        query_mode = Strategy.parse(route.strategy).query
+        q = task.query
+        literal_match = LITERAL_PHRASE.search(q) or EXACT_IDENTIFIER.search(q) or NUMBERED_CODE.search(q)
+        retriever = "bm25" if literal_match else "dense"
+        route.strategy = str(Strategy(query_mode, retriever, rerank=True))
+        route.rationale += f",retriever={retriever}"
+        return route
 
 
 class OracleRouter:
@@ -277,8 +299,9 @@ def build_router(name: str, cfg: dict, llm: LLM | None = None, fixed: str = "las
     model, turns = cfg["llm"]["router_model"], cfg["llm"]["max_history_turns"]
     if name == "fixed":
         return FixedRouter(fixed)
-    if name == "rule":
-        return RuleRouter(**cfg.get("routers", {}).get("rule", {}))
+    if name in ("rule", "rule_bm25_dense"):
+        router_type = RuleRouter if name == "rule" else RuleBM25DenseRouter
+        return router_type(**cfg.get("routers", {}).get("rule", {}))
     if name == "adaptive_rag":
         c, d = cfg.get("routers", {}).get("adaptive_rag", {}), cfg["dense"]
         return AdaptiveRAGRouter(llm, d["model"], d.get("query_prefix", ""),

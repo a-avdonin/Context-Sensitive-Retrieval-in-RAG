@@ -67,6 +67,19 @@ def test_rule_router():
     assert custom.route(task("What is NAV?", "How is it calculated?")).strategy == "llm_rewrite:dense"
 
 
+def test_rule_bm25_dense_router():
+    from arag.routers import build_router
+
+    cfg = {"llm": {"router_model": "m", "max_history_turns": None}}
+    router = build_router("rule_bm25_dense", cfg)
+    assert router.route(task('Where is "access denied" documented?')).strategy == "last:bm25+rerank"
+    assert router.route(task("What does HTTP 404 mean?")).strategy == "last:bm25+rerank"
+    assert router.route(task("What is NAV?", "What does it say about ERR_RATE_LIMIT?")).strategy == "llm_rewrite:bm25+rerank"
+    assert router.route(task("What changed in 2025?")).strategy == "last:dense+rerank"
+    assert router.route(task("What is NAV?", "How is it calculated?")).strategy == "llm_rewrite:dense+rerank"
+    assert build_router("rule", cfg).route(task("What does HTTP 404 mean?")).strategy == "last:dense+rerank"
+
+
 def test_oracle_router(tmp_path):
     import json
 
@@ -340,6 +353,36 @@ def test_routes_summary(tmp_path, monkeypatch, capsys):
     assert cells[2] == "0.5000"            # nDCG@5: один запрос найден, другой нет
     assert cells[4] == "1.0000"            # rewrite_rate среди later-задач
     assert cells[5] == "0.5000" and cells[-1] == "1"
+
+
+def test_chiq_cascade_llm_uses_primary_hits_and_counts_second_pass():
+    from arag.cascade import BASE, cascade_run
+
+    first = task("What is NAV?")
+    later = task("What is NAV?", "How is it calculated?")
+    later.task_id = "c<::>2"
+    tasks = [first, later]
+    base = {
+        t.task_id: {"task_id": t.task_id, "query": "NAV calculation", "hits": [["a", 0.3], ["b", 0.2]],
+                    "latency_ms": {"total": 20}, "prompt_tokens": 100, "completion_tokens": 10}
+        for t in tasks
+    }
+    extra = {later.task_id: {"hits": [["b", 1.0], ["c", 0.9]], "latency_ms": {"total": 100},
+                            "prompt_tokens": 200, "completion_tokens": 20}}
+    llm = FakeLLM('{"use_chiq": true}')
+    untouched, joined = cascade_run(tasks, {}, base, extra, "llm_chiq", llm=llm, model="m")
+    assert len(llm.calls) == 1 and "USER: What is NAV?" in llm.calls[0]
+    assert "NAV calculation" in llm.calls[0] and "0.3000" in llm.calls[0]
+    assert not untouched["chiq_applied"] and untouched["hits"] == base[first.task_id]["hits"]
+    assert joined["chiq_applied"] and joined["route"] == BASE and joined["hits"][0][0] == "b"
+    assert joined["prompt_tokens"] == 400 and joined["completion_tokens"] == 40
+    assert abs(joined["latency_ms"]["total"] - 170 - joined["latency_ms"]["fusion"]) < 1e-9
+    assert base[later.task_id]["hits"][0][0] == "a" and base[later.task_id]["prompt_tokens"] == 100
+
+    invalid = FakeLLM('{"use_chiq": "false"}')
+    result = cascade_run([later], {}, base, extra, "llm_chiq", llm=invalid, model="m")[0]
+    assert result["rationale"] == "parse_error" and not result["chiq_applied"]
+    assert result["prompt_tokens"] == 200 and result["hits"] == base[later.task_id]["hits"]
 
 
 class ChiqFakeLLM:

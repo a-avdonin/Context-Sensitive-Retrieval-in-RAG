@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
+from .cascade import BASE as CASCADE_BASE, EXTRA as CASCADE_EXTRA, POLICIES as CASCADE_POLICIES, cascade_run
 from .config import load_config
 from .data import DOMAINS, held_out_dialogues, load_tasks
 from .llm import LLM, parallel_map, strip_think
@@ -275,6 +276,11 @@ def cmd_route(cfg, args):
     if train_dataset and (args.router != "adaptive_rag" or train_dataset == args.dataset):
         raise SystemExit("--train-dataset требует --router adaptive_rag и отдельный датасет обучения")
     tasks, qrels = _tasks(cfg, args)
+    rate = getattr(args, "chiq_rate", None)
+    if rate is not None and (args.router not in ("chiq_ridge", "chiq_random") or not 0 <= rate <= 1):
+        raise SystemExit("--chiq-rate принимает число от 0 до 1 для chiq_ridge или chiq_random")
+    if args.router in CASCADE_POLICIES:
+        return _route_cascade(cfg, args, tasks, qrels, rate if rate is not None else 0.5)
     runs = {s: {r["task_id"]: r for r in recs} for s, recs in _load_runs(cfg, args.dataset).items()}
     llm = _llm(cfg) if args.router.startswith("llm") or args.router == "adaptive_rag" else None
     router = build_router(args.router, cfg, llm, args.fixed, args.dataset)
@@ -322,7 +328,39 @@ def cmd_route(cfg, args):
     name = args.router if args.router != "fixed" else f"fixed_{args.fixed.replace(':', '__')}"
     if train_dataset:
         name = f"{name}_from_{train_dataset}"
-    write_jsonl(Path(cfg["runs_dir"]) / f"{args.dataset}_routes" / f"{name}.jsonl", out)
+    _save_route(cfg, args.dataset, name, tasks, qrels, out)
+
+
+def _route_cascade(cfg, args, tasks, qrels, rate):
+    if args.all_tasks:
+        raise SystemExit("Для сравнения каскада используйте срез с qrels без --all-tasks")
+
+    ids = {t.task_id for t in tasks}
+    runs = []
+    for strategy in (CASCADE_BASE, CASCADE_EXTRA):
+        path = _run_dir(cfg, args.dataset) / f"{strategy.replace(':', '__')}.jsonl"
+        if not path.is_file():
+            raise SystemExit(f"Нет {path}. Сначала выполните arag run --dataset {args.dataset} --strategies {strategy}")
+        records = {r["task_id"]: r for r in read_jsonl(path)}
+        if missing := ids - records.keys():
+            raise SystemExit(f"В {path} отсутствуют {len(missing)} задач среза")
+        runs.append(records)
+
+    llm = _llm(cfg) if args.router == "llm_chiq" else None
+    retrieval = cfg["retrieval"]
+    try:
+        out = cascade_run(tasks, qrels, *runs, args.router, rate=rate, llm=llm, model=cfg["llm"]["router_model"],
+                          history_turns=cfg["llm"]["max_history_turns"],
+                          workers=_workers(cfg, args), k=retrieval["top_k"], rrf_k=retrieval["rrf_k"])
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    later = [r for t, r in zip(tasks, out) if t.user_turn > 1]
+    print(f"CHIQ подключён на {sum(r['chiq_applied'] for r in later)} из {len(later)} последующих ходов")
+    _save_route(cfg, args.dataset, args.router, tasks, qrels, out)
+
+
+def _save_route(cfg, dataset, name, tasks, qrels, out):
+    write_jsonl(Path(cfg["runs_dir"]) / f"{dataset}_routes" / f"{name}.jsonl", out)
     scores = per_query(qrels, records_to_run(out), cfg["eval"]["k_values"])
     slices, _ = _slices(tasks)
     rows = [{"router": name, "slice": sl} | _summ([r for r in out if f(r["task_id"])], scores)
@@ -361,13 +399,15 @@ def cmd_routes_summary(cfg, args):
             "router_ms": sum(r["latency_ms"].get("router", 0) for r in recs) / n,
             "latency_ms": sum(r["latency_ms"]["total"] for r in recs) / n,
             "rerank_pairs": sum(r.get("rerank_pairs", 0) for r in recs) / n,
+            "chiq_rate": sum(s.query == "chiq" or r.get("chiq_applied", False) for s, r in zip(st, recs)
+                             if by[r["task_id"]].history) / max(len(later), 1),
             "parse_errors": sum(r.get("rationale") == "parse_error" for r in recs),
         }
         rows.append(row)
     if not rows:
         raise SystemExit("нет файлов в runs/<dataset>_routes — сначала `arag route ...`")
     cols = ["router", "n", "ndcg_cut_5", "recall_10", "rewrite_rate", "rerank_rate", "dense_rate", "hybrid_rate",
-            "bm25_rate", "llm_tokens", "rerank_pairs", "router_ms", "latency_ms", "parse_errors"]
+            "bm25_rate", "llm_tokens", "rerank_pairs", "router_ms", "latency_ms", "chiq_rate", "parse_errors"]
     print(f"slice={args.slice}\n")
     _print_table(sorted(rows, key=lambda r: -r["ndcg_cut_5"]), cols)
     out = Path(cfg["runs_dir"]) / f"{args.dataset}_routes_summary_{args.slice}.csv"
@@ -708,9 +748,10 @@ def main():
     sp = sub.add_parser("route", help="оценить роутер")
     common(sp)
     sp.add_argument("--router", default="rule",
-                    choices=["fixed", "rule", "llm_nohist", "llm_hist", "llm_nohist_rewrite", "adaptive_rag",
-                             "oracle", "oracle_cheap"])
+                    choices=["fixed", "rule", "rule_bm25_dense", "llm_nohist", "llm_hist", "llm_nohist_rewrite", "adaptive_rag",
+                             "oracle", "oracle_cheap", *CASCADE_POLICIES])
     sp.add_argument("--fixed", default="last:hybrid+rerank")
+    sp.add_argument("--chiq-rate", type=float, help="целевая доля вызовов CHIQ на последующих ходах для chiq_ridge и chiq_random (0.5)")
     sp.add_argument("--train-dataset", choices=["mtrag", "mtragun"],
                     help="отдельный датасет обучения для adaptive_rag; без флага используется кросс-валидация")
 
