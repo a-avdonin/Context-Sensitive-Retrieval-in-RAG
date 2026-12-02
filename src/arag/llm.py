@@ -145,6 +145,12 @@ def parse_json(text: str) -> dict:
         return {}
 
 
+def history_tail(turns: list[dict], window: int | None) -> list[dict]:
+    if window is None:
+        return turns
+    return turns[-window:] if window else []
+
+
 def format_history(turns: list[dict], max_turns: int | None = None) -> str:
     turns = turns[-max_turns:] if max_turns else turns
     return "\n".join(f"{t['speaker'].upper()}: {t['text'].strip()}" for t in turns)

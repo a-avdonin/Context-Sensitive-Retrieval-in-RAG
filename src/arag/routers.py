@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .data import Task, held_out_dialogues
-from .llm import LLM, format_history, parse_json
+from .llm import LLM, format_history, history_tail, parse_json
 from .pipeline import Strategy
 
 
@@ -137,14 +137,16 @@ Answer with JSON only: {{"retriever": "bm25|dense|hybrid", "rerank": bool, "reas
 
 class LLMRouter:
     def __init__(self, llm: LLM, model: str, use_history: bool, max_history_turns: int | None = 6,
-                 fallback: str = "last:dense", *, allow_rewrite: bool = False):
+                 fallback: str = "last:dense", *, allow_rewrite: bool = False, history_window: int | None = None):
         self.llm, self.model, self.use_history = llm, model, use_history
         self.max_turns, self.fallback = max_history_turns, fallback
         self.allow_rewrite = use_history or allow_rewrite
+        self.history_window = history_window
 
     def route(self, task: Task) -> Route:
         if self.allow_rewrite:
-            history = format_history(task.history, self.max_turns) if self.use_history else ""
+            visible = history_tail(task.history, self.history_window) if self.use_history else []
+            history = format_history(visible, self.max_turns)
             prompt = PROMPT_HIST.format(history=history or "(empty)", query=task.query)
         else:
             prompt = PROMPT_NOHIST.format(query=task.query)
@@ -315,7 +317,8 @@ def build_router(name: str, cfg: dict, llm: LLM | None = None, fixed: str = "las
     if name == "llm_nohist":
         return LLMRouter(llm, model, use_history=False, max_history_turns=turns)
     if name == "llm_hist":
-        return LLMRouter(llm, model, use_history=True, max_history_turns=turns)
+        return LLMRouter(llm, model, use_history=True, max_history_turns=turns,
+                         history_window=cfg.get("search_history_window"))
     if name == "llm_nohist_rewrite":
         return LLMRouter(llm, model, use_history=False, max_history_turns=turns, allow_rewrite=True)
     raise ValueError(name)

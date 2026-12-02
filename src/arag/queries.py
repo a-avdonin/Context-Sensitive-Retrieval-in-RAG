@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass, field
 
 from .data import Task
-from .llm import LLM, format_history, parse_json, strip_think
+from .llm import LLM, format_history, history_tail, parse_json, strip_think
 
 REWRITE_PROMPT = """Rewrite the user's last question into a standalone search query.
 Resolve pronouns and ellipsis using the conversation. Keep all constraints from the question.
@@ -87,16 +87,19 @@ def qa_pairs(turns: list[dict]) -> list[tuple[str, str]]:
 
 class QueryBuilder:
     def __init__(self, llm: LLM | None = None, model: str | None = None, max_history_turns: int | None = 6,
-                 chiq_answer_chars: int = 600, *, user_concat_max_turns: int | None = 3):
+                 chiq_answer_chars: int = 600, *, user_concat_max_turns: int | None = 3,
+                 history_window: int | None = None):
         self.llm, self.model, self.max_turns = llm, model, max_history_turns
         self.chiq_answer_chars = chiq_answer_chars
         self.user_concat_max_turns = user_concat_max_turns
+        self.history_window = history_window
 
     def build(self, task: Task, mode: str) -> Query:
         if mode == "last":
             return Query(task.query)
         if mode == "user_concat":
-            users = [t["text"].strip() for t in task.turns if t["speaker"] == "user"]
+            turns = history_tail(task.history, self.history_window) + task.turns[-1:]
+            users = [t["text"].strip() for t in turns if t["speaker"] == "user"]
             if self.user_concat_max_turns is not None:
                 users = users[-self.user_concat_max_turns:]
             return Query(" ".join(users))
@@ -111,7 +114,8 @@ class QueryBuilder:
     def _llm_rewrite(self, task: Task) -> Query:
         if not task.history:
             return Query(task.query)
-        prompt = REWRITE_PROMPT.format(history=format_history(task.history, self.max_turns), query=task.query)
+        visible = history_tail(task.history, self.history_window)
+        prompt = REWRITE_PROMPT.format(history=format_history(visible, self.max_turns), query=task.query)
         r = self.llm.chat(self.model, [{"role": "user", "content": prompt}], max_tokens=128)
         text = strip_think(r.text).strip().strip('"') or task.query
         return Query(text, r.prompt_tokens, r.completion_tokens, r.latency_ms)
@@ -144,26 +148,27 @@ class QueryBuilder:
         if not task.history:
             return Query(task.query)
         acc = Query("")
-        pairs = qa_pairs(task.history)
+        pairs = qa_pairs(history_tail(task.history, self.history_window))
         ctx = self._fmt_pairs(pairs)
         u = task.query
 
-        ts = self._chiq_call(acc, "new_topic", ctx, u, 16).lower()
-        switch = "new_topic" in ts or ("new" in ts and "old" not in ts)
-        if switch:
-            pairs = pairs[-1:]
-            ctx = self._fmt_pairs(pairs)
+        switch = False
+        if pairs:
+            ts = self._chiq_call(acc, "new_topic", ctx, u, 16).lower()
+            switch = "new_topic" in ts or ("new" in ts and "old" not in ts)
+            if switch:
+                pairs = pairs[-1:]
+                ctx = self._fmt_pairs(pairs)
 
         qd = self._chiq_call(acc, "explain_question", ctx, u, 96).strip('"') or u
-        last_q, last_a = pairs[-1]
-        re_ = self._chiq_call(acc, "explain_response", f"{last_q} {last_a[:self.chiq_answer_chars]}", None, 64) \
-            if last_a else ""
+        last_q, last_a = pairs[-1] if pairs else ("", "")
+        re_ = self._chiq_call(acc, "explain_response", f"{last_q} {last_a[:self.chiq_answer_chars]}", None, 64) if last_a else ""
         pr = self._chiq_call(acc, "single_response", ctx, u, 96)
         pr_used = pr if pr and not is_refusal(pr) else ""  # отказ не несёт информации для расширения запроса
         enhanced = pairs[:-1] + [(last_q, re_ or last_a)]
-        h = self._fmt_pairs(enhanced)
+        h = self._fmt_pairs(enhanced) if pairs else ctx
         hs = ""
-        if not switch:
+        if pairs and not switch:
             hs = self._chiq_call(acc, "summarize_context", h, None, 256)
             h = hs or h
 

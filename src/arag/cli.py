@@ -9,6 +9,7 @@ from tqdm import tqdm
 from .cascade import BASE as CASCADE_BASE, EXTRA as CASCADE_EXTRA, POLICIES as CASCADE_POLICIES, cascade_run
 from .config import load_config
 from .data import DOMAINS, held_out_dialogues, load_tasks
+from .history import WINDOWS, history_config, summarize_history
 from .llm import LLM, parallel_map, strip_think
 from .metrics import aggregate, per_query, read_jsonl, records_to_run, write_jsonl
 from .pipeline import Engine, Strategy, all_strategies, record_to_dict
@@ -127,6 +128,19 @@ def _slices(tasks):
         "first_turn": lambda tid: by[tid].user_turn == 1,
         "later_turns": lambda tid: by[tid].user_turn > 1,
     }, by
+
+
+def cmd_history_summary(cfg, args):
+    if args.n <= 0:
+        raise SystemExit("--n должно быть положительным")
+    tasks, qrels = _tasks(cfg, args)
+    try:
+        rows, out = summarize_history(cfg["runs_dir"], args.dataset, tasks, qrels, args.n)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    _print_table(rows, ["slice", "system", "n", "from", "to", "baseline_ndcg_5", "ndcg_5",
+                        "delta_ndcg_5", "p_holm", "baseline_recall_5", "recall_5"])
+    print(f"\nsaved {out}")
 
 
 def cmd_eval(cfg, args):
@@ -351,6 +365,7 @@ def _route_cascade(cfg, args, tasks, qrels, rate):
     try:
         out = cascade_run(tasks, qrels, *runs, args.router, rate=rate, llm=llm, model=cfg["llm"]["router_model"],
                           history_turns=cfg["llm"]["max_history_turns"],
+                          history_window=cfg.get("search_history_window"),
                           workers=_workers(cfg, args), k=retrieval["top_k"], rrf_k=retrieval["rrf_k"])
     except ValueError as e:
         raise SystemExit(str(e)) from e
@@ -695,6 +710,8 @@ def cmd_llm_check(cfg, args):
 def main():
     p = argparse.ArgumentParser("arag")
     p.add_argument("--config")
+    p.add_argument("--history-window", choices=WINDOWS,
+                   help="ограничить историю на этапе поиска и писать в runs/history/<окно>/")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp):
@@ -727,6 +744,10 @@ def main():
     common(sp)
     sp.add_argument("--by-domain", action="store_true")
     sp.add_argument("--slice", default="any", choices=["any", "all", "first_turn", "later_turns"])
+
+    sp = sub.add_parser("history-summary", help="сравнить одинаковые поисковые системы в окнах 0, 6 и all")
+    common(sp)
+    sp.add_argument("--n", type=int, default=10000, help="число bootstrap/перестановок")
 
     sp = sub.add_parser("oracle", help="лучшая стратегия на каждый запрос и верхняя граница")
     common(sp)
@@ -782,10 +803,16 @@ def main():
 
     args = p.parse_args()
     cfg = load_config(args.config)
+    if args.history_window is not None:
+        supported = ("run", "route", "oracle", "eval", "analyze", "routes-summary", "significance")
+        if args.cmd not in supported:
+            p.error("--history-window применяется только к командам поиска. history-summary читает все три окна")
+        cfg = history_config(cfg, args.history_window)
     cmds = {"run": cmd_run, "eval": cmd_eval, "oracle": cmd_oracle, "analyze": cmd_analyze,
             "significance": cmd_significance, "route": cmd_route, "answer": cmd_answer, "llm-check": cmd_llm_check,
             "index": cmd_index, "rerank-check": cmd_rerank_check,
             "routes-summary": cmd_routes_summary, "answers-summary": cmd_answers_summary,
+            "history-summary": cmd_history_summary,
             "judge-calibrate": cmd_judge_calibrate}
     cmds[args.cmd](cfg, args)
 

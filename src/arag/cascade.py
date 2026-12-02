@@ -7,7 +7,7 @@ from statistics import mean, pstdev
 import numpy as np
 
 from .data import DOMAINS
-from .llm import format_history, parallel_map, parse_json
+from .llm import format_history, history_tail, parallel_map, parse_json
 from .metrics import per_query, records_to_run
 from .retrievers import rrf
 from .routers import RuleRouter
@@ -17,16 +17,17 @@ EXTRA = "chiq:hybrid"
 POLICIES = ("chiq_ridge", "llm_chiq", "chiq_random", "chiq_always")
 
 
-def _features(task, record, rule):
+def _features(task, record, rule, history_window):
     scores = [s for _, s in record["hits"]] or [0.0]
     first = scores[0]
     flags = rule.features(task)
     return [first, first - scores[min(1, len(scores) - 1)], first - scores[min(4, len(scores) - 1)],
-            first - scores[-1], mean(scores), pstdev(scores), len(task.history), len(task.query.split()),
+            first - scores[-1], mean(scores), pstdev(scores), len(history_tail(task.history, history_window)),
+            len(task.query.split()),
             flags["anaphora"], flags["short"], flags["no_question"], *(task.domain == d for d in DOMAINS)]
 
 
-def _ridge_decisions(tasks, base, fused, qrels, rate):
+def _ridge_decisions(tasks, base, fused, qrels, rate, history_window):
     from sklearn.linear_model import Ridge
     from sklearn.model_selection import GroupKFold
     from sklearn.pipeline import make_pipeline
@@ -45,7 +46,7 @@ def _ridge_decisions(tasks, base, fused, qrels, rate):
     features, feature_ms = [], []
     for t in tasks:
         start = time.perf_counter()
-        features.append(_features(t, base[t.task_id], rule))
+        features.append(_features(t, base[t.task_id], rule, history_window))
         feature_ms.append((time.perf_counter() - start) * 1000)
     x = np.asarray(features, dtype=float)
     decisions = {}
@@ -61,9 +62,9 @@ def _ridge_decisions(tasks, base, fused, qrels, rate):
     return decisions
 
 
-def _llm_decision(task, record, llm, model, history_turns):
+def _llm_decision(task, record, llm, model, history_turns, history_window):
     scores = ", ".join(f"{score:.4f}" for _, score in record["hits"])
-    history = format_history(task.history, history_turns)
+    history = format_history(history_tail(task.history, history_window), history_turns)
     prompt = (
         "Decide whether to run a second retrieval pass using CHIQ, a context-enhanced query, "
         "and fuse it with the current result. Use it only if the rewritten query appears to miss "
@@ -79,7 +80,7 @@ def _llm_decision(task, record, llm, model, history_turns):
 
 
 def cascade_run(tasks, qrels, base, extra, policy, *, rate=0.5, llm=None, model=None, history_turns=None,
-                workers=1, k=10, rrf_k=60):
+                history_window=None, workers=1, k=10, rrf_k=60):
     """Воспроизвести обе ветви по сохранённым выдачам, включая стоимость выбранных действий."""
     later = sorted((t for t in tasks if t.user_turn > 1), key=lambda t: t.task_id)
     fused, fusion_ms = {}, {}
@@ -91,9 +92,9 @@ def cascade_run(tasks, qrels, base, extra, policy, *, rate=0.5, llm=None, model=
         fused[i] = {"task_id": i, "hits": hits}
 
     if policy == "chiq_ridge":
-        decisions = _ridge_decisions(later, base, fused, qrels, rate)
+        decisions = _ridge_decisions(later, base, fused, qrels, rate, history_window)
     elif policy == "llm_chiq":
-        chosen = parallel_map(lambda t: _llm_decision(t, base[t.task_id], llm, model, history_turns),
+        chosen = parallel_map(lambda t: _llm_decision(t, base[t.task_id], llm, model, history_turns, history_window),
                               later, workers, "llm_chiq")
         decisions = {t.task_id: d for t, d in zip(later, chosen)}
     else:

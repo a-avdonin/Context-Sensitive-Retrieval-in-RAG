@@ -172,3 +172,52 @@ for ds in mtrag mtragun; do
   arag answers-summary --dataset "$ds" --slice later_turns --baseline route/rule
 done
 ```
+
+## Сравнение окон истории
+
+Команды ниже запускаются из корня проекта в Bash или Zsh. Поисковые стадии используют настройки из `281ccd0` во всех окнах. Решение каскада `llm_chiq` использует текущий `config.yaml` (настройки `cd5c74f`). Общие контрольные стратегии — `last` и, на MTRAG, `gold_rewrite`. [Протокол эксперимента](methodology.md#окно-истории-в-поиске)
+
+```bash
+(
+  set -e
+  source venv/bin/activate
+  source .env
+
+  search_cfg=$(mktemp)
+  trap 'rm -f -- "$search_cfg"' EXIT
+  git show 281ccd0:config.yaml > "$search_cfg"
+
+  search() { arag --config "$search_cfg" --history-window "$window" "$@"; }
+
+  for window in 0 6 all; do
+    search run --dataset mtrag --strategies all
+    search run --dataset mtragun --strategies \
+      {last,user_concat,llm_rewrite,chiq}:{bm25,dense,hybrid}{,+rerank}
+
+    for ds in mtrag mtragun; do
+      search oracle --dataset "$ds" --strategies \
+        {last,llm_rewrite}:{bm25,dense,hybrid}{,+rerank}
+      search route --dataset "$ds" --router oracle
+      route_dir="runs/history/$window/${ds}_routes"
+      mv "$route_dir/oracle.jsonl" "$route_dir/oracle_12.jsonl"
+
+      search oracle --dataset "$ds"
+      for router in oracle oracle_cheap rule rule_bm25_dense \
+                    llm_nohist llm_nohist_rewrite llm_hist adaptive_rag \
+                    chiq_ridge chiq_random chiq_always; do
+        search route --dataset "$ds" --router "$router"
+      done
+
+      arag --history-window "$window" route --dataset "$ds" --router llm_chiq
+    done
+
+    search route --dataset mtrag --router adaptive_rag --train-dataset mtragun
+    search route --dataset mtragun --router adaptive_rag --train-dataset mtrag
+  done
+
+  arag history-summary --dataset mtrag
+  arag history-summary --dataset mtragun
+)
+```
+
+В каждом окне ожидаются 30 фиксированных поисковых прогонов и 14 маршрутов на MTRAG, 24 и 14 на MTRAG-UN. Используются отдельные каталоги `runs/history/{0,6,all}/`. Сводки по основному срезу и ходам с историей длиннее шести реплик пишутся в `runs/history/mtrag_summary.csv` и `runs/history/mtragun_summary.csv`. Повторный запуск переиспользует фиксированные прогоны. Для пересчёта фиксированного поиска добавьте `--overwrite`. [Результаты](results/history.md)

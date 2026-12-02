@@ -56,6 +56,32 @@ def test_full_history_profile():
     assert QueryBuilder().build(t, "user_concat").text == "third fourth current"
 
 
+def test_search_history_windows_keep_question_and_rewrite_call():
+    from arag.history import history_config
+    from arag.routers import build_router
+
+    t = task("first", "second", "third", "fourth", "current")
+    cfg = {"runs_dir": "runs", "retrieval": {}, "llm": {"router_model": "m", "max_history_turns": 6}}
+    zero = history_config(cfg, "0")
+    assert zero["runs_dir"].endswith("history/0") and cfg["llm"]["max_history_turns"] == 6
+    rewrites = []
+    for window, expected in ((0, "current"), (6, "second third fourth current"),
+                             (None, "first second third fourth current")):
+        llm = FakeLLM("standalone query")
+        qb = QueryBuilder(llm, "m", max_history_turns=None, user_concat_max_turns=None, history_window=window)
+        assert qb.build(t, "user_concat").text == expected
+        assert qb.build(t, "llm_rewrite").text == "standalone query" and len(llm.calls) == 1
+        rewrites.append(llm.calls[0])
+    assert "Conversation:\n\n\nLast question: current" in rewrites[0]
+    assert "USER: second" in rewrites[1] and "USER: first" not in rewrites[1]
+    assert "USER: first" in rewrites[2]
+
+    reply = '{"rewrite": true, "retriever": "dense", "rerank": true}'
+    hist, nohist = (build_router(name, zero, FakeLLM(reply)) for name in ("llm_hist", "llm_nohist_rewrite"))
+    assert hist.route(t).strategy == nohist.route(t).strategy
+    assert hist.llm.calls == nohist.llm.calls and "(empty)" in hist.llm.calls[0]
+
+
 def test_rule_router():
     r = RuleRouter()
     assert r.route(task("What is the capital gains tax rate in the US?")).strategy == r.first_turn
@@ -430,6 +456,16 @@ def test_chiq_pipeline():
     assert "What is NAV?" not in llm2.calls[-1]
     # первый ход: без вызовов LLM
     assert QueryBuilder(ChiqFakeLLM(), "m").build(task("What is NAV?"), "chiq").text == "What is NAV?"
+
+    no_history = ChiqFakeLLM()
+    q = QueryBuilder(no_history, "m", history_window=0).build(t, "chiq")
+    assert q.info["calls"] == 3 and not q.info["summary"] and not q.info["expanded_response"]
+    assert all("What is NAV?" not in call and "And market cap?" not in call for call in no_history.calls)
+
+    short_history = ChiqFakeLLM()
+    q = QueryBuilder(short_history, "m", history_window=2).build(t, "chiq")
+    assert q.info["calls"] == 6 and "And market cap?" in short_history.calls[0]
+    assert all("What is NAV?" not in call for call in short_history.calls)
 
 
 def test_engine_uses_rerank_text(tmp_path):
