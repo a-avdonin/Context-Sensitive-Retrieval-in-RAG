@@ -46,6 +46,42 @@ def test_query_modes():
     assert "What is NAV?" in llm.calls[0]
 
 
+def test_full_history_profile():
+    t = task("first", "second", "third", "fourth", "current")
+    llm = FakeLLM("standalone question")
+    qb = QueryBuilder(llm, "m", max_history_turns=None, user_concat_max_turns=None)
+    qb.build(t, "llm_rewrite")
+    assert "USER: first\nAGENT: answer" in llm.calls[0]
+    assert qb.build(t, "user_concat").text == "first second third fourth current"
+    assert QueryBuilder().build(t, "user_concat").text == "third fourth current"
+
+
+def test_search_history_windows_keep_question_and_rewrite_call():
+    from arag.history import history_config
+    from arag.routers import build_router
+
+    t = task("first", "second", "third", "fourth", "current")
+    cfg = {"runs_dir": "runs", "retrieval": {}, "llm": {"router_model": "m", "max_history_turns": 6}}
+    zero = history_config(cfg, "0")
+    assert zero["runs_dir"].endswith("history/0") and cfg["llm"]["max_history_turns"] == 6
+    rewrites = []
+    for window, expected in ((0, "current"), (6, "second third fourth current"),
+                             (None, "first second third fourth current")):
+        llm = FakeLLM("standalone query")
+        qb = QueryBuilder(llm, "m", max_history_turns=None, user_concat_max_turns=None, history_window=window)
+        assert qb.build(t, "user_concat").text == expected
+        assert qb.build(t, "llm_rewrite").text == "standalone query" and len(llm.calls) == 1
+        rewrites.append(llm.calls[0])
+    assert "Conversation:\n\n\nLast question: current" in rewrites[0]
+    assert "USER: second" in rewrites[1] and "USER: first" not in rewrites[1]
+    assert "USER: first" in rewrites[2]
+
+    reply = '{"rewrite": true, "retriever": "dense", "rerank": true}'
+    hist, nohist = (build_router(name, zero, FakeLLM(reply)) for name in ("llm_hist", "llm_nohist_rewrite"))
+    assert hist.route(t).strategy == nohist.route(t).strategy
+    assert hist.llm.calls == nohist.llm.calls and "(empty)" in hist.llm.calls[0]
+
+
 def test_rule_router():
     r = RuleRouter()
     assert r.route(task("What is the capital gains tax rate in the US?")).strategy == r.first_turn
@@ -55,6 +91,19 @@ def test_rule_router():
         == r.standalone
     custom = RuleRouter(first_turn="last:bm25", standalone="last:dense", dependent="llm_rewrite:dense")
     assert custom.route(task("What is NAV?", "How is it calculated?")).strategy == "llm_rewrite:dense"
+
+
+def test_rule_bm25_dense_router():
+    from arag.routers import build_router
+
+    cfg = {"llm": {"router_model": "m", "max_history_turns": None}}
+    router = build_router("rule_bm25_dense", cfg)
+    assert router.route(task('Where is "access denied" documented?')).strategy == "last:bm25+rerank"
+    assert router.route(task("What does HTTP 404 mean?")).strategy == "last:bm25+rerank"
+    assert router.route(task("What is NAV?", "What does it say about ERR_RATE_LIMIT?")).strategy == "llm_rewrite:bm25+rerank"
+    assert router.route(task("What changed in 2025?")).strategy == "last:dense+rerank"
+    assert router.route(task("What is NAV?", "How is it calculated?")).strategy == "llm_rewrite:dense+rerank"
+    assert build_router("rule", cfg).route(task("What does HTTP 404 mean?")).strategy == "last:dense+rerank"
 
 
 def test_oracle_router(tmp_path):
@@ -166,6 +215,28 @@ def test_llm_cache_threadsafe(tmp_path, monkeypatch):
     llm.chat("m", [{"role": "user", "content": "empty"}])
     llm.chat("m", [{"role": "user", "content": "empty"}])  # пустой обрезанный ответ не кэшируется
     assert len(calls) == n + 2
+
+
+def test_llm_completion_budget_and_reasoning(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from arag.llm import LLM
+
+    extra_body = {"chat_template_kwargs": {"enable_thinking": True}}
+    llm = LLM("http://x/v1", "k", str(tmp_path), extra_body=extra_body, max_completion_tokens=10000)
+
+    def create(**kw):
+        assert kw["max_tokens"] == 10000
+        assert kw["extra_body"] == extra_body
+        message = SimpleNamespace(content="final JSON", reasoning_content="reasoning")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")],
+                               usage=SimpleNamespace(prompt_tokens=10, completion_tokens=400))
+
+    monkeypatch.setattr(llm.client.chat.completions, "create", create)
+    messages = [{"role": "user", "content": "x"}]
+    result = llm.chat("m", messages, max_tokens=200)
+    assert result.text == "final JSON" and result.has_reasoning and result.completion_tokens == 400
+    assert llm.chat("m", messages, max_tokens=128).cached
 
 
 class FakeEmbedLLM:
@@ -310,6 +381,36 @@ def test_routes_summary(tmp_path, monkeypatch, capsys):
     assert cells[5] == "0.5000" and cells[-1] == "1"
 
 
+def test_chiq_cascade_llm_uses_primary_hits_and_counts_second_pass():
+    from arag.cascade import BASE, cascade_run
+
+    first = task("What is NAV?")
+    later = task("What is NAV?", "How is it calculated?")
+    later.task_id = "c<::>2"
+    tasks = [first, later]
+    base = {
+        t.task_id: {"task_id": t.task_id, "query": "NAV calculation", "hits": [["a", 0.3], ["b", 0.2]],
+                    "latency_ms": {"total": 20}, "prompt_tokens": 100, "completion_tokens": 10}
+        for t in tasks
+    }
+    extra = {later.task_id: {"hits": [["b", 1.0], ["c", 0.9]], "latency_ms": {"total": 100},
+                            "prompt_tokens": 200, "completion_tokens": 20}}
+    llm = FakeLLM('{"use_chiq": true}')
+    untouched, joined = cascade_run(tasks, {}, base, extra, "llm_chiq", llm=llm, model="m")
+    assert len(llm.calls) == 1 and "USER: What is NAV?" in llm.calls[0]
+    assert "NAV calculation" in llm.calls[0] and "0.3000" in llm.calls[0]
+    assert not untouched["chiq_applied"] and untouched["hits"] == base[first.task_id]["hits"]
+    assert joined["chiq_applied"] and joined["route"] == BASE and joined["hits"][0][0] == "b"
+    assert joined["prompt_tokens"] == 400 and joined["completion_tokens"] == 40
+    assert abs(joined["latency_ms"]["total"] - 170 - joined["latency_ms"]["fusion"]) < 1e-9
+    assert base[later.task_id]["hits"][0][0] == "a" and base[later.task_id]["prompt_tokens"] == 100
+
+    invalid = FakeLLM('{"use_chiq": "false"}')
+    result = cascade_run([later], {}, base, extra, "llm_chiq", llm=invalid, model="m")[0]
+    assert result["rationale"] == "parse_error" and not result["chiq_applied"]
+    assert result["prompt_tokens"] == 200 and result["hits"] == base[later.task_id]["hits"]
+
+
 class ChiqFakeLLM:
     """Отвечает по типу шага CHIQ (узнаёт его по инструкции)."""
 
@@ -355,6 +456,16 @@ def test_chiq_pipeline():
     assert "What is NAV?" not in llm2.calls[-1]
     # первый ход: без вызовов LLM
     assert QueryBuilder(ChiqFakeLLM(), "m").build(task("What is NAV?"), "chiq").text == "What is NAV?"
+
+    no_history = ChiqFakeLLM()
+    q = QueryBuilder(no_history, "m", history_window=0).build(t, "chiq")
+    assert q.info["calls"] == 3 and not q.info["summary"] and not q.info["expanded_response"]
+    assert all("What is NAV?" not in call and "And market cap?" not in call for call in no_history.calls)
+
+    short_history = ChiqFakeLLM()
+    q = QueryBuilder(short_history, "m", history_window=2).build(t, "chiq")
+    assert q.info["calls"] == 6 and "And market cap?" in short_history.calls[0]
+    assert all("What is NAV?" not in call for call in short_history.calls)
 
 
 def test_engine_uses_rerank_text(tmp_path):

@@ -1,8 +1,8 @@
-# Анализ: mtrag
+# MTRAG — анализ фиксированных стратегий
 
-Полный срез сохранённых прогонов поиска на MTRAG. [Роутеры и качество ответов](mtrag_answers.md) · [Основные результаты](../../README.md) · [Команды воспроизведения](../reproduction.md#mtrag)
+Срез включает все ходы с qrels. Настройки формирования запросов приведены в [методике](../methodology.md#настройки-прогона).
 
-Задач с qrels: 777. Метрика: `ndcg_cut_5`. Стратегии: `llm_rewrite:dense+rerank`, `llm_rewrite:hybrid+rerank`, `chiq:dense+rerank`, `chiq:hybrid+rerank`, `gold_rewrite:hybrid+rerank`, `chiq:bm25+rerank`, `gold_rewrite:dense+rerank`, `chiq:hybrid`, `llm_rewrite:bm25+rerank`, `last:hybrid+rerank`, `llm_rewrite:dense`, `last:dense+rerank`, `chiq:dense`, `gold_rewrite:bm25+rerank`, `gold_rewrite:dense`, `llm_rewrite:hybrid`, `last:bm25+rerank`, `last:dense`, `chiq:bm25`, `gold_rewrite:hybrid`, `last:hybrid`, `user_concat:hybrid+rerank`, `user_concat:dense+rerank`, `llm_rewrite:bm25`, `user_concat:bm25+rerank`, `user_concat:dense`, `user_concat:hybrid`, `gold_rewrite:bm25`, `last:bm25`, `user_concat:bm25`.
+Задач с qrels: 777. Метрика: `ndcg_cut_5`. Стратегии: `llm_rewrite:dense+rerank`, `llm_rewrite:hybrid+rerank`, `chiq:dense+rerank`, `chiq:hybrid+rerank`, `gold_rewrite:hybrid+rerank`, `gold_rewrite:dense+rerank`, `chiq:bm25+rerank`, `chiq:hybrid`, `llm_rewrite:bm25+rerank`, `chiq:dense`, `llm_rewrite:dense`, `last:hybrid+rerank`, `last:dense+rerank`, `gold_rewrite:bm25+rerank`, `gold_rewrite:dense`, `llm_rewrite:hybrid`, `last:bm25+rerank`, `last:dense`, `chiq:bm25`, `gold_rewrite:hybrid`, `last:hybrid`, `llm_rewrite:bm25`, `gold_rewrite:bm25`, `user_concat:hybrid+rerank`, `user_concat:dense+rerank`, `last:bm25`, `user_concat:dense`, `user_concat:hybrid`, `user_concat:bm25+rerank`, `user_concat:bm25`.
 
 ## 1. Состав датасета
 
@@ -76,61 +76,61 @@ Human rewrite есть у 675 из 675 later-задач; у остальных `
 
 ### По `turn`
 
-| turn | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | chiq:bm25+rerank | gold_rewrite:dense+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | last:hybrid+rerank | llm_rewrite:dense | last:dense+rerank | chiq:dense | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | user_concat:hybrid+rerank | user_concat:dense+rerank | llm_rewrite:bm25 | user_concat:bm25+rerank | user_concat:dense | user_concat:hybrid | gold_rewrite:bm25 | last:bm25 | user_concat:bm25 |
+| turn | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | gold_rewrite:dense+rerank | chiq:bm25+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | chiq:dense | llm_rewrite:dense | last:hybrid+rerank | last:dense+rerank | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | llm_rewrite:bm25 | gold_rewrite:bm25 | user_concat:hybrid+rerank | user_concat:dense+rerank | last:bm25 | user_concat:dense | user_concat:hybrid | user_concat:bm25+rerank | user_concat:bm25 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 102 | 0.620 | 0.623 | 0.620 | 0.623 | 0.623 | 0.562 | 0.620 | 0.473 | 0.562 | 0.623 | 0.499 | 0.620 | 0.499 | 0.562 | 0.499 | 0.473 | 0.562 | 0.499 | 0.335 | 0.473 | 0.473 | 0.623 | 0.620 | 0.335 | 0.562 | 0.499 | 0.473 | 0.335 | 0.335 | 0.335 |
-| 2 | 106 | 0.507 | 0.513 | 0.490 | 0.497 | 0.445 | 0.480 | 0.445 | 0.439 | 0.483 | 0.386 | 0.433 | 0.377 | 0.420 | 0.416 | 0.386 | 0.382 | 0.360 | 0.367 | 0.388 | 0.348 | 0.320 | 0.402 | 0.402 | 0.314 | 0.390 | 0.375 | 0.363 | 0.278 | 0.203 | 0.277 |
-| 3 | 103 | 0.427 | 0.425 | 0.421 | 0.416 | 0.404 | 0.404 | 0.401 | 0.400 | 0.349 | 0.336 | 0.377 | 0.340 | 0.365 | 0.360 | 0.363 | 0.316 | 0.298 | 0.308 | 0.322 | 0.307 | 0.272 | 0.192 | 0.207 | 0.234 | 0.175 | 0.208 | 0.201 | 0.222 | 0.185 | 0.156 |
-| 4 | 99 | 0.405 | 0.379 | 0.422 | 0.404 | 0.378 | 0.379 | 0.377 | 0.388 | 0.349 | 0.376 | 0.348 | 0.382 | 0.379 | 0.333 | 0.338 | 0.332 | 0.317 | 0.300 | 0.301 | 0.299 | 0.273 | 0.181 | 0.176 | 0.245 | 0.180 | 0.215 | 0.188 | 0.195 | 0.158 | 0.144 |
-| 5 | 96 | 0.403 | 0.411 | 0.393 | 0.393 | 0.373 | 0.376 | 0.362 | 0.375 | 0.353 | 0.368 | 0.384 | 0.370 | 0.366 | 0.305 | 0.342 | 0.311 | 0.317 | 0.308 | 0.316 | 0.252 | 0.269 | 0.198 | 0.177 | 0.243 | 0.181 | 0.164 | 0.186 | 0.194 | 0.207 | 0.141 |
-| 6+ | 271 | 0.385 | 0.385 | 0.363 | 0.367 | 0.349 | 0.355 | 0.347 | 0.356 | 0.344 | 0.328 | 0.340 | 0.322 | 0.342 | 0.312 | 0.303 | 0.297 | 0.266 | 0.286 | 0.290 | 0.270 | 0.236 | 0.140 | 0.141 | 0.199 | 0.131 | 0.137 | 0.154 | 0.167 | 0.157 | 0.112 |
+| 1 | 102 | 0.620 | 0.623 | 0.620 | 0.623 | 0.623 | 0.620 | 0.562 | 0.473 | 0.562 | 0.499 | 0.499 | 0.623 | 0.620 | 0.562 | 0.499 | 0.473 | 0.562 | 0.499 | 0.335 | 0.473 | 0.473 | 0.335 | 0.335 | 0.623 | 0.620 | 0.335 | 0.499 | 0.473 | 0.562 | 0.335 |
+| 2 | 106 | 0.491 | 0.501 | 0.482 | 0.511 | 0.445 | 0.445 | 0.498 | 0.459 | 0.471 | 0.422 | 0.434 | 0.386 | 0.377 | 0.416 | 0.386 | 0.370 | 0.360 | 0.367 | 0.399 | 0.348 | 0.320 | 0.296 | 0.278 | 0.402 | 0.402 | 0.203 | 0.375 | 0.363 | 0.390 | 0.277 |
+| 3 | 103 | 0.432 | 0.432 | 0.410 | 0.387 | 0.404 | 0.401 | 0.375 | 0.396 | 0.370 | 0.385 | 0.387 | 0.336 | 0.340 | 0.360 | 0.363 | 0.318 | 0.298 | 0.308 | 0.317 | 0.307 | 0.272 | 0.222 | 0.222 | 0.192 | 0.207 | 0.185 | 0.208 | 0.201 | 0.175 | 0.156 |
+| 4 | 99 | 0.380 | 0.380 | 0.398 | 0.387 | 0.378 | 0.377 | 0.388 | 0.412 | 0.362 | 0.382 | 0.354 | 0.376 | 0.382 | 0.333 | 0.338 | 0.329 | 0.317 | 0.300 | 0.342 | 0.299 | 0.273 | 0.245 | 0.195 | 0.123 | 0.126 | 0.158 | 0.175 | 0.157 | 0.122 | 0.151 |
+| 5 | 96 | 0.388 | 0.384 | 0.371 | 0.362 | 0.373 | 0.362 | 0.350 | 0.329 | 0.337 | 0.348 | 0.373 | 0.368 | 0.370 | 0.305 | 0.342 | 0.309 | 0.317 | 0.308 | 0.289 | 0.252 | 0.269 | 0.234 | 0.194 | 0.071 | 0.066 | 0.207 | 0.077 | 0.100 | 0.068 | 0.099 |
+| 6+ | 271 | 0.378 | 0.372 | 0.356 | 0.358 | 0.349 | 0.347 | 0.352 | 0.353 | 0.334 | 0.351 | 0.344 | 0.328 | 0.322 | 0.312 | 0.303 | 0.291 | 0.266 | 0.286 | 0.286 | 0.270 | 0.236 | 0.194 | 0.167 | 0.060 | 0.054 | 0.157 | 0.058 | 0.073 | 0.056 | 0.073 |
 
 ### По `domain`
 
-| domain | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | chiq:bm25+rerank | gold_rewrite:dense+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | last:hybrid+rerank | llm_rewrite:dense | last:dense+rerank | chiq:dense | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | user_concat:hybrid+rerank | user_concat:dense+rerank | llm_rewrite:bm25 | user_concat:bm25+rerank | user_concat:dense | user_concat:hybrid | gold_rewrite:bm25 | last:bm25 | user_concat:bm25 |
+| domain | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | gold_rewrite:dense+rerank | chiq:bm25+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | chiq:dense | llm_rewrite:dense | last:hybrid+rerank | last:dense+rerank | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | llm_rewrite:bm25 | gold_rewrite:bm25 | user_concat:hybrid+rerank | user_concat:dense+rerank | last:bm25 | user_concat:dense | user_concat:hybrid | user_concat:bm25+rerank | user_concat:bm25 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| clapnq | 208 | 0.520 | 0.500 | 0.524 | 0.505 | 0.477 | 0.494 | 0.476 | 0.476 | 0.447 | 0.432 | 0.480 | 0.437 | 0.498 | 0.426 | 0.466 | 0.392 | 0.385 | 0.398 | 0.382 | 0.378 | 0.340 | 0.289 | 0.289 | 0.261 | 0.293 | 0.291 | 0.274 | 0.250 | 0.206 | 0.188 |
-| cloud | 188 | 0.417 | 0.433 | 0.414 | 0.429 | 0.370 | 0.393 | 0.359 | 0.349 | 0.368 | 0.411 | 0.309 | 0.393 | 0.313 | 0.329 | 0.275 | 0.310 | 0.335 | 0.296 | 0.297 | 0.261 | 0.274 | 0.216 | 0.208 | 0.252 | 0.202 | 0.176 | 0.214 | 0.188 | 0.194 | 0.160 |
-| fiqa | 180 | 0.345 | 0.339 | 0.320 | 0.316 | 0.344 | 0.280 | 0.347 | 0.289 | 0.296 | 0.286 | 0.316 | 0.292 | 0.303 | 0.289 | 0.290 | 0.259 | 0.233 | 0.282 | 0.182 | 0.236 | 0.200 | 0.210 | 0.217 | 0.156 | 0.177 | 0.192 | 0.166 | 0.144 | 0.108 | 0.102 |
-| govt | 201 | 0.475 | 0.481 | 0.458 | 0.465 | 0.445 | 0.460 | 0.442 | 0.450 | 0.450 | 0.408 | 0.419 | 0.405 | 0.404 | 0.412 | 0.382 | 0.387 | 0.373 | 0.343 | 0.394 | 0.365 | 0.343 | 0.309 | 0.306 | 0.315 | 0.281 | 0.289 | 0.292 | 0.280 | 0.269 | 0.250 |
+| clapnq | 208 | 0.520 | 0.507 | 0.532 | 0.516 | 0.477 | 0.476 | 0.509 | 0.472 | 0.462 | 0.516 | 0.498 | 0.432 | 0.437 | 0.426 | 0.466 | 0.410 | 0.385 | 0.398 | 0.388 | 0.378 | 0.340 | 0.282 | 0.250 | 0.224 | 0.225 | 0.206 | 0.242 | 0.219 | 0.222 | 0.181 |
+| cloud | 188 | 0.392 | 0.411 | 0.367 | 0.384 | 0.370 | 0.359 | 0.361 | 0.326 | 0.362 | 0.306 | 0.302 | 0.411 | 0.393 | 0.329 | 0.275 | 0.281 | 0.335 | 0.296 | 0.271 | 0.261 | 0.274 | 0.219 | 0.188 | 0.171 | 0.169 | 0.194 | 0.132 | 0.170 | 0.164 | 0.149 |
+| fiqa | 180 | 0.338 | 0.326 | 0.325 | 0.327 | 0.344 | 0.347 | 0.294 | 0.298 | 0.282 | 0.308 | 0.305 | 0.286 | 0.292 | 0.289 | 0.290 | 0.261 | 0.233 | 0.282 | 0.196 | 0.236 | 0.200 | 0.146 | 0.144 | 0.156 | 0.154 | 0.108 | 0.161 | 0.145 | 0.136 | 0.081 |
+| govt | 201 | 0.470 | 0.472 | 0.448 | 0.442 | 0.445 | 0.442 | 0.445 | 0.461 | 0.442 | 0.404 | 0.425 | 0.408 | 0.405 | 0.412 | 0.382 | 0.380 | 0.373 | 0.343 | 0.405 | 0.365 | 0.343 | 0.306 | 0.280 | 0.269 | 0.271 | 0.269 | 0.241 | 0.242 | 0.244 | 0.217 |
 
 ### По `multi_turn`
 
-| multi_turn | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | chiq:bm25+rerank | gold_rewrite:dense+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | last:hybrid+rerank | llm_rewrite:dense | last:dense+rerank | chiq:dense | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | user_concat:hybrid+rerank | user_concat:dense+rerank | llm_rewrite:bm25 | user_concat:bm25+rerank | user_concat:dense | user_concat:hybrid | gold_rewrite:bm25 | last:bm25 | user_concat:bm25 |
+| multi_turn | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | gold_rewrite:dense+rerank | chiq:bm25+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | chiq:dense | llm_rewrite:dense | last:hybrid+rerank | last:dense+rerank | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | llm_rewrite:bm25 | gold_rewrite:bm25 | user_concat:hybrid+rerank | user_concat:dense+rerank | last:bm25 | user_concat:dense | user_concat:hybrid | user_concat:bm25+rerank | user_concat:bm25 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Clarification | 101 | 0.442 | 0.425 | 0.388 | 0.382 | 0.382 | 0.377 | 0.368 | 0.408 | 0.382 | 0.269 | 0.362 | 0.275 | 0.374 | 0.340 | 0.310 | 0.344 | 0.245 | 0.230 | 0.331 | 0.277 | 0.199 | 0.220 | 0.227 | 0.260 | 0.218 | 0.206 | 0.216 | 0.216 | 0.142 | 0.168 |
-| Follow-up | 574 | 0.411 | 0.412 | 0.407 | 0.408 | 0.380 | 0.390 | 0.379 | 0.379 | 0.366 | 0.366 | 0.369 | 0.362 | 0.365 | 0.337 | 0.341 | 0.316 | 0.310 | 0.320 | 0.313 | 0.292 | 0.277 | 0.200 | 0.198 | 0.231 | 0.188 | 0.200 | 0.201 | 0.198 | 0.182 | 0.151 |
-| N/A | 102 | 0.620 | 0.623 | 0.620 | 0.623 | 0.623 | 0.562 | 0.620 | 0.473 | 0.562 | 0.623 | 0.499 | 0.620 | 0.499 | 0.562 | 0.499 | 0.473 | 0.562 | 0.499 | 0.335 | 0.473 | 0.473 | 0.623 | 0.620 | 0.335 | 0.562 | 0.499 | 0.473 | 0.335 | 0.335 | 0.335 |
+| Clarification | 101 | 0.413 | 0.415 | 0.393 | 0.380 | 0.382 | 0.368 | 0.373 | 0.399 | 0.369 | 0.370 | 0.369 | 0.269 | 0.275 | 0.340 | 0.310 | 0.355 | 0.245 | 0.230 | 0.315 | 0.277 | 0.199 | 0.257 | 0.216 | 0.127 | 0.125 | 0.142 | 0.160 | 0.158 | 0.122 | 0.131 |
+| Follow-up | 574 | 0.405 | 0.402 | 0.392 | 0.393 | 0.380 | 0.379 | 0.385 | 0.379 | 0.365 | 0.372 | 0.370 | 0.366 | 0.362 | 0.337 | 0.341 | 0.309 | 0.310 | 0.320 | 0.317 | 0.292 | 0.277 | 0.222 | 0.198 | 0.147 | 0.148 | 0.182 | 0.149 | 0.153 | 0.141 | 0.133 |
+| N/A | 102 | 0.620 | 0.623 | 0.620 | 0.623 | 0.623 | 0.620 | 0.562 | 0.473 | 0.562 | 0.499 | 0.499 | 0.623 | 0.620 | 0.562 | 0.499 | 0.473 | 0.562 | 0.499 | 0.335 | 0.473 | 0.473 | 0.335 | 0.335 | 0.623 | 0.620 | 0.335 | 0.499 | 0.473 | 0.562 | 0.335 |
 
 ### По `answerability`
 
-| answerability | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | chiq:bm25+rerank | gold_rewrite:dense+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | last:hybrid+rerank | llm_rewrite:dense | last:dense+rerank | chiq:dense | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | user_concat:hybrid+rerank | user_concat:dense+rerank | llm_rewrite:bm25 | user_concat:bm25+rerank | user_concat:dense | user_concat:hybrid | gold_rewrite:bm25 | last:bm25 | user_concat:bm25 |
+| answerability | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | gold_rewrite:dense+rerank | chiq:bm25+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | chiq:dense | llm_rewrite:dense | last:hybrid+rerank | last:dense+rerank | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | llm_rewrite:bm25 | gold_rewrite:bm25 | user_concat:hybrid+rerank | user_concat:dense+rerank | last:bm25 | user_concat:dense | user_concat:hybrid | user_concat:bm25+rerank | user_concat:bm25 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ANSWERABLE | 709 | 0.447 | 0.448 | 0.437 | 0.437 | 0.419 | 0.414 | 0.415 | 0.399 | 0.399 | 0.400 | 0.391 | 0.396 | 0.395 | 0.370 | 0.366 | 0.340 | 0.343 | 0.345 | 0.319 | 0.315 | 0.299 | 0.260 | 0.259 | 0.246 | 0.245 | 0.238 | 0.238 | 0.216 | 0.199 | 0.178 |
-| PARTIAL | 68 | 0.393 | 0.375 | 0.390 | 0.385 | 0.345 | 0.378 | 0.342 | 0.349 | 0.338 | 0.249 | 0.323 | 0.260 | 0.273 | 0.335 | 0.268 | 0.344 | 0.243 | 0.200 | 0.313 | 0.294 | 0.217 | 0.241 | 0.241 | 0.270 | 0.207 | 0.253 | 0.245 | 0.239 | 0.173 | 0.168 |
+| ANSWERABLE | 709 | 0.440 | 0.440 | 0.425 | 0.425 | 0.419 | 0.415 | 0.411 | 0.398 | 0.397 | 0.395 | 0.395 | 0.400 | 0.396 | 0.370 | 0.366 | 0.338 | 0.343 | 0.345 | 0.321 | 0.315 | 0.299 | 0.240 | 0.216 | 0.204 | 0.204 | 0.199 | 0.190 | 0.193 | 0.191 | 0.158 |
+| PARTIAL | 68 | 0.376 | 0.359 | 0.392 | 0.383 | 0.345 | 0.342 | 0.364 | 0.345 | 0.331 | 0.316 | 0.304 | 0.249 | 0.260 | 0.335 | 0.268 | 0.319 | 0.243 | 0.200 | 0.298 | 0.294 | 0.217 | 0.253 | 0.239 | 0.243 | 0.235 | 0.173 | 0.262 | 0.230 | 0.220 | 0.171 |
 
 ### По `question_type` (первая метка)
 
-| question_type | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | chiq:bm25+rerank | gold_rewrite:dense+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | last:hybrid+rerank | llm_rewrite:dense | last:dense+rerank | chiq:dense | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | user_concat:hybrid+rerank | user_concat:dense+rerank | llm_rewrite:bm25 | user_concat:bm25+rerank | user_concat:dense | user_concat:hybrid | gold_rewrite:bm25 | last:bm25 | user_concat:bm25 |
+| question_type | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | gold_rewrite:dense+rerank | chiq:bm25+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | chiq:dense | llm_rewrite:dense | last:hybrid+rerank | last:dense+rerank | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | llm_rewrite:bm25 | gold_rewrite:bm25 | user_concat:hybrid+rerank | user_concat:dense+rerank | last:bm25 | user_concat:dense | user_concat:hybrid | user_concat:bm25+rerank | user_concat:bm25 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Comparative | 44 | 0.484 | 0.499 | 0.470 | 0.491 | 0.477 | 0.453 | 0.451 | 0.432 | 0.427 | 0.436 | 0.433 | 0.446 | 0.434 | 0.411 | 0.416 | 0.389 | 0.366 | 0.361 | 0.308 | 0.336 | 0.303 | 0.389 | 0.372 | 0.287 | 0.364 | 0.285 | 0.326 | 0.251 | 0.199 | 0.252 |
-| Composite | 47 | 0.576 | 0.578 | 0.577 | 0.570 | 0.525 | 0.527 | 0.524 | 0.483 | 0.469 | 0.499 | 0.522 | 0.495 | 0.522 | 0.398 | 0.473 | 0.393 | 0.378 | 0.468 | 0.354 | 0.370 | 0.348 | 0.341 | 0.345 | 0.277 | 0.328 | 0.355 | 0.345 | 0.223 | 0.242 | 0.240 |
-| Explanation | 134 | 0.409 | 0.428 | 0.366 | 0.380 | 0.401 | 0.355 | 0.387 | 0.333 | 0.387 | 0.387 | 0.379 | 0.364 | 0.349 | 0.356 | 0.342 | 0.298 | 0.336 | 0.310 | 0.272 | 0.308 | 0.267 | 0.226 | 0.217 | 0.200 | 0.230 | 0.210 | 0.185 | 0.188 | 0.167 | 0.146 |
-| Factoid | 220 | 0.471 | 0.461 | 0.475 | 0.469 | 0.422 | 0.461 | 0.420 | 0.441 | 0.414 | 0.381 | 0.411 | 0.368 | 0.432 | 0.396 | 0.377 | 0.350 | 0.343 | 0.338 | 0.349 | 0.311 | 0.289 | 0.272 | 0.270 | 0.256 | 0.251 | 0.269 | 0.253 | 0.222 | 0.197 | 0.173 |
-| How-To | 77 | 0.397 | 0.403 | 0.413 | 0.392 | 0.360 | 0.373 | 0.373 | 0.369 | 0.363 | 0.325 | 0.359 | 0.341 | 0.353 | 0.331 | 0.324 | 0.315 | 0.284 | 0.328 | 0.275 | 0.276 | 0.266 | 0.273 | 0.268 | 0.199 | 0.253 | 0.251 | 0.236 | 0.173 | 0.144 | 0.160 |
-| Keyword | 57 | 0.296 | 0.269 | 0.317 | 0.315 | 0.288 | 0.300 | 0.284 | 0.287 | 0.241 | 0.360 | 0.220 | 0.380 | 0.261 | 0.251 | 0.253 | 0.241 | 0.312 | 0.286 | 0.279 | 0.241 | 0.309 | 0.180 | 0.192 | 0.250 | 0.169 | 0.148 | 0.198 | 0.205 | 0.260 | 0.172 |
-| Non-Question | 46 | 0.516 | 0.492 | 0.432 | 0.445 | 0.436 | 0.439 | 0.437 | 0.397 | 0.456 | 0.393 | 0.414 | 0.421 | 0.324 | 0.381 | 0.307 | 0.429 | 0.370 | 0.265 | 0.343 | 0.337 | 0.308 | 0.176 | 0.180 | 0.298 | 0.167 | 0.185 | 0.200 | 0.254 | 0.237 | 0.182 |
-| Opinion | 50 | 0.455 | 0.464 | 0.495 | 0.482 | 0.454 | 0.437 | 0.449 | 0.444 | 0.420 | 0.367 | 0.415 | 0.379 | 0.407 | 0.373 | 0.406 | 0.381 | 0.301 | 0.368 | 0.366 | 0.357 | 0.308 | 0.256 | 0.251 | 0.299 | 0.181 | 0.204 | 0.198 | 0.272 | 0.211 | 0.142 |
-| Summarization | 90 | 0.404 | 0.398 | 0.373 | 0.371 | 0.370 | 0.350 | 0.374 | 0.364 | 0.359 | 0.367 | 0.332 | 0.370 | 0.333 | 0.341 | 0.327 | 0.332 | 0.309 | 0.304 | 0.297 | 0.314 | 0.275 | 0.234 | 0.243 | 0.224 | 0.233 | 0.216 | 0.248 | 0.200 | 0.154 | 0.184 |
-| Troubleshooting | 12 | 0.578 | 0.594 | 0.583 | 0.622 | 0.654 | 0.539 | 0.654 | 0.477 | 0.530 | 0.607 | 0.390 | 0.552 | 0.459 | 0.570 | 0.429 | 0.433 | 0.518 | 0.405 | 0.487 | 0.443 | 0.467 | 0.355 | 0.375 | 0.472 | 0.272 | 0.322 | 0.306 | 0.486 | 0.482 | 0.310 |
+| Comparative | 44 | 0.491 | 0.492 | 0.451 | 0.468 | 0.477 | 0.451 | 0.427 | 0.427 | 0.456 | 0.429 | 0.407 | 0.436 | 0.446 | 0.411 | 0.416 | 0.389 | 0.366 | 0.361 | 0.318 | 0.336 | 0.303 | 0.265 | 0.251 | 0.269 | 0.268 | 0.199 | 0.214 | 0.285 | 0.244 | 0.231 |
+| Composite | 47 | 0.545 | 0.544 | 0.558 | 0.564 | 0.525 | 0.524 | 0.539 | 0.474 | 0.464 | 0.490 | 0.529 | 0.499 | 0.495 | 0.398 | 0.473 | 0.395 | 0.378 | 0.468 | 0.387 | 0.370 | 0.348 | 0.275 | 0.223 | 0.242 | 0.246 | 0.242 | 0.283 | 0.251 | 0.242 | 0.171 |
+| Explanation | 134 | 0.384 | 0.395 | 0.354 | 0.365 | 0.401 | 0.387 | 0.353 | 0.355 | 0.355 | 0.362 | 0.384 | 0.387 | 0.364 | 0.356 | 0.342 | 0.288 | 0.336 | 0.310 | 0.285 | 0.308 | 0.267 | 0.201 | 0.188 | 0.167 | 0.159 | 0.167 | 0.150 | 0.145 | 0.164 | 0.138 |
+| Factoid | 220 | 0.484 | 0.478 | 0.488 | 0.482 | 0.422 | 0.420 | 0.465 | 0.414 | 0.427 | 0.429 | 0.422 | 0.381 | 0.368 | 0.396 | 0.377 | 0.360 | 0.343 | 0.338 | 0.333 | 0.311 | 0.289 | 0.262 | 0.222 | 0.232 | 0.228 | 0.197 | 0.236 | 0.217 | 0.221 | 0.163 |
+| How-To | 77 | 0.359 | 0.360 | 0.421 | 0.411 | 0.360 | 0.373 | 0.411 | 0.363 | 0.328 | 0.356 | 0.325 | 0.325 | 0.341 | 0.331 | 0.324 | 0.278 | 0.284 | 0.328 | 0.268 | 0.276 | 0.266 | 0.174 | 0.173 | 0.248 | 0.253 | 0.144 | 0.185 | 0.174 | 0.219 | 0.137 |
+| Keyword | 57 | 0.330 | 0.315 | 0.224 | 0.225 | 0.288 | 0.284 | 0.216 | 0.259 | 0.290 | 0.250 | 0.241 | 0.360 | 0.380 | 0.251 | 0.253 | 0.249 | 0.312 | 0.286 | 0.260 | 0.241 | 0.309 | 0.209 | 0.205 | 0.090 | 0.098 | 0.260 | 0.108 | 0.121 | 0.079 | 0.116 |
+| Non-Question | 46 | 0.450 | 0.448 | 0.428 | 0.433 | 0.436 | 0.437 | 0.427 | 0.440 | 0.384 | 0.371 | 0.395 | 0.393 | 0.421 | 0.381 | 0.307 | 0.354 | 0.370 | 0.265 | 0.345 | 0.337 | 0.308 | 0.294 | 0.254 | 0.125 | 0.127 | 0.237 | 0.135 | 0.117 | 0.109 | 0.143 |
+| Opinion | 50 | 0.484 | 0.491 | 0.471 | 0.453 | 0.454 | 0.449 | 0.430 | 0.464 | 0.458 | 0.435 | 0.443 | 0.367 | 0.379 | 0.373 | 0.406 | 0.416 | 0.301 | 0.368 | 0.366 | 0.357 | 0.308 | 0.276 | 0.272 | 0.250 | 0.256 | 0.211 | 0.237 | 0.233 | 0.214 | 0.147 |
+| Summarization | 90 | 0.381 | 0.374 | 0.359 | 0.353 | 0.370 | 0.374 | 0.352 | 0.383 | 0.362 | 0.350 | 0.337 | 0.367 | 0.370 | 0.341 | 0.327 | 0.340 | 0.309 | 0.304 | 0.325 | 0.314 | 0.275 | 0.223 | 0.200 | 0.203 | 0.203 | 0.154 | 0.178 | 0.226 | 0.200 | 0.184 |
+| Troubleshooting | 12 | 0.544 | 0.560 | 0.548 | 0.548 | 0.654 | 0.654 | 0.465 | 0.449 | 0.477 | 0.410 | 0.358 | 0.607 | 0.552 | 0.570 | 0.429 | 0.381 | 0.518 | 0.405 | 0.471 | 0.443 | 0.467 | 0.472 | 0.486 | 0.314 | 0.314 | 0.482 | 0.269 | 0.258 | 0.230 | 0.310 |
 
 ### По `dependent` (эвристика RuleRouter: later-ход с местоимением, короткий или без вопроса; first_turn — первый ход)
 
-| dependent | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | chiq:bm25+rerank | gold_rewrite:dense+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | last:hybrid+rerank | llm_rewrite:dense | last:dense+rerank | chiq:dense | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | user_concat:hybrid+rerank | user_concat:dense+rerank | llm_rewrite:bm25 | user_concat:bm25+rerank | user_concat:dense | user_concat:hybrid | gold_rewrite:bm25 | last:bm25 | user_concat:bm25 |
+| dependent | n | llm_rewrite:dense+rerank | llm_rewrite:hybrid+rerank | chiq:dense+rerank | chiq:hybrid+rerank | gold_rewrite:hybrid+rerank | gold_rewrite:dense+rerank | chiq:bm25+rerank | chiq:hybrid | llm_rewrite:bm25+rerank | chiq:dense | llm_rewrite:dense | last:hybrid+rerank | last:dense+rerank | gold_rewrite:bm25+rerank | gold_rewrite:dense | llm_rewrite:hybrid | last:bm25+rerank | last:dense | chiq:bm25 | gold_rewrite:hybrid | last:hybrid | llm_rewrite:bm25 | gold_rewrite:bm25 | user_concat:hybrid+rerank | user_concat:dense+rerank | last:bm25 | user_concat:dense | user_concat:hybrid | user_concat:bm25+rerank | user_concat:bm25 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| False | 290 | 0.459 | 0.458 | 0.442 | 0.442 | 0.409 | 0.420 | 0.412 | 0.405 | 0.397 | 0.407 | 0.421 | 0.406 | 0.417 | 0.362 | 0.381 | 0.337 | 0.342 | 0.377 | 0.318 | 0.302 | 0.296 | 0.216 | 0.215 | 0.224 | 0.207 | 0.222 | 0.206 | 0.191 | 0.179 | 0.147 |
-| True | 385 | 0.384 | 0.381 | 0.377 | 0.375 | 0.359 | 0.365 | 0.351 | 0.367 | 0.347 | 0.309 | 0.328 | 0.306 | 0.329 | 0.320 | 0.302 | 0.308 | 0.269 | 0.254 | 0.314 | 0.280 | 0.242 | 0.193 | 0.193 | 0.244 | 0.182 | 0.185 | 0.201 | 0.208 | 0.173 | 0.159 |
-| first_turn | 102 | 0.620 | 0.623 | 0.620 | 0.623 | 0.623 | 0.562 | 0.620 | 0.473 | 0.562 | 0.623 | 0.499 | 0.620 | 0.499 | 0.562 | 0.499 | 0.473 | 0.562 | 0.499 | 0.335 | 0.473 | 0.473 | 0.623 | 0.620 | 0.335 | 0.562 | 0.499 | 0.473 | 0.335 | 0.335 | 0.335 |
+| False | 290 | 0.441 | 0.446 | 0.444 | 0.447 | 0.409 | 0.412 | 0.438 | 0.408 | 0.403 | 0.418 | 0.418 | 0.407 | 0.406 | 0.362 | 0.381 | 0.328 | 0.342 | 0.377 | 0.318 | 0.302 | 0.296 | 0.220 | 0.191 | 0.171 | 0.174 | 0.179 | 0.164 | 0.163 | 0.165 | 0.129 |
+| True | 385 | 0.380 | 0.373 | 0.353 | 0.349 | 0.359 | 0.351 | 0.342 | 0.362 | 0.337 | 0.336 | 0.334 | 0.309 | 0.306 | 0.320 | 0.302 | 0.307 | 0.269 | 0.254 | 0.317 | 0.280 | 0.242 | 0.233 | 0.208 | 0.124 | 0.122 | 0.173 | 0.141 | 0.147 | 0.117 | 0.136 |
+| first_turn | 102 | 0.620 | 0.623 | 0.620 | 0.623 | 0.623 | 0.620 | 0.562 | 0.473 | 0.562 | 0.499 | 0.499 | 0.623 | 0.620 | 0.562 | 0.499 | 0.473 | 0.562 | 0.499 | 0.335 | 0.473 | 0.473 | 0.335 | 0.335 | 0.623 | 0.620 | 0.335 | 0.499 | 0.473 | 0.562 | 0.335 |
 
 ## 4. Оракул
 
@@ -138,16 +138,16 @@ Unsolvable — доля запросов, где ни одна стратеги�
 
 | срез | n | unsolvable (deployable) | unsolvable (+gold) | oracle deployable | oracle +gold |
 |---|---|---|---|---|---|
-| domain=clapnq | 208 | 0.053 | 0.053 | 0.719 | 0.731 |
-| domain=cloud | 188 | 0.096 | 0.080 | 0.655 | 0.665 |
-| domain=fiqa | 180 | 0.094 | 0.089 | 0.595 | 0.610 |
-| domain=govt | 201 | 0.100 | 0.085 | 0.708 | 0.720 |
+| domain=clapnq | 208 | 0.062 | 0.058 | 0.716 | 0.725 |
+| domain=cloud | 188 | 0.080 | 0.064 | 0.660 | 0.672 |
+| domain=fiqa | 180 | 0.100 | 0.089 | 0.597 | 0.611 |
+| domain=govt | 201 | 0.100 | 0.080 | 0.715 | 0.730 |
 | turn=1 | 102 | 0.059 | 0.059 | 0.707 | 0.707 |
-| turn=2 | 106 | 0.047 | 0.038 | 0.727 | 0.738 |
-| turn=3 | 103 | 0.097 | 0.078 | 0.661 | 0.671 |
-| turn=4 | 99 | 0.071 | 0.061 | 0.683 | 0.707 |
-| turn=5 | 96 | 0.062 | 0.052 | 0.669 | 0.683 |
-| turn=6+ | 271 | 0.118 | 0.111 | 0.638 | 0.652 |
+| turn=2 | 106 | 0.019 | 0.009 | 0.760 | 0.767 |
+| turn=3 | 103 | 0.107 | 0.078 | 0.671 | 0.686 |
+| turn=4 | 99 | 0.071 | 0.061 | 0.684 | 0.708 |
+| turn=5 | 96 | 0.073 | 0.062 | 0.665 | 0.675 |
+| turn=6+ | 271 | 0.122 | 0.107 | 0.632 | 0.645 |
 
 ## 5. Когда human rewrite помогает BM25 (later turns с rewrite)
 

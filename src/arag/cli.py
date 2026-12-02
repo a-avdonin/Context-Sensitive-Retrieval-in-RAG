@@ -6,9 +6,11 @@ from pathlib import Path
 
 from tqdm import tqdm
 
+from .cascade import BASE as CASCADE_BASE, EXTRA as CASCADE_EXTRA, POLICIES as CASCADE_POLICIES, cascade_run
 from .config import load_config
 from .data import DOMAINS, held_out_dialogues, load_tasks
-from .llm import LLM, parallel_map
+from .history import WINDOWS, history_config, summarize_history
+from .llm import LLM, parallel_map, strip_think
 from .metrics import aggregate, per_query, read_jsonl, records_to_run, write_jsonl
 from .pipeline import Engine, Strategy, all_strategies, record_to_dict
 from .queries import LLM_QUERY_MODES
@@ -26,7 +28,7 @@ def cost_rank(strategy: str) -> float:
 def _llm(cfg):
     c = cfg["llm"]
     return LLM(c["base_url"], c["api_key"], cfg["cache_dir"], c["temperature"], c.get("timeout", 120),
-               c.get("max_retries", 5), c.get("extra_body"))
+               c.get("max_retries", 5), c.get("extra_body"), max_completion_tokens=c.get("max_completion_tokens"))
 
 
 def _workers(cfg, args) -> int:
@@ -128,6 +130,19 @@ def _slices(tasks):
     }, by
 
 
+def cmd_history_summary(cfg, args):
+    if args.n <= 0:
+        raise SystemExit("--n должно быть положительным")
+    tasks, qrels = _tasks(cfg, args)
+    try:
+        rows, out = summarize_history(cfg["runs_dir"], args.dataset, tasks, qrels, args.n)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    _print_table(rows, ["slice", "system", "n", "from", "to", "baseline_ndcg_5", "ndcg_5",
+                        "delta_ndcg_5", "p_holm", "baseline_recall_5", "recall_5"])
+    print(f"\nsaved {out}")
+
+
 def cmd_eval(cfg, args):
     tasks, qrels = _tasks(cfg, args)
     slices, by = _slices(tasks)
@@ -173,6 +188,12 @@ def cmd_oracle(cfg, args):
     tasks, qrels = _tasks(cfg, args)
     by = {t.task_id: t for t in tasks}
     runs = _load_runs(cfg, args.dataset)
+    if args.strategies:
+        selected = _strategies(args.strategies)
+        missing = [strategy for strategy in selected if strategy not in runs]
+        if missing:
+            raise SystemExit(f"Нет поисковых прогонов для оракула: {', '.join(missing)}")
+        runs = {strategy: runs[strategy] for strategy in selected}
     metric = cfg["eval"]["oracle_metric"]
     per_strategy = {s: per_query(qrels, records_to_run([r for r in recs if r["task_id"] in by]),
                                  cfg["eval"]["k_values"]) for s, recs in runs.items()}
@@ -269,6 +290,11 @@ def cmd_route(cfg, args):
     if train_dataset and (args.router != "adaptive_rag" or train_dataset == args.dataset):
         raise SystemExit("--train-dataset требует --router adaptive_rag и отдельный датасет обучения")
     tasks, qrels = _tasks(cfg, args)
+    rate = getattr(args, "chiq_rate", None)
+    if rate is not None and (args.router not in ("chiq_ridge", "chiq_random") or not 0 <= rate <= 1):
+        raise SystemExit("--chiq-rate принимает число от 0 до 1 для chiq_ridge или chiq_random")
+    if args.router in CASCADE_POLICIES:
+        return _route_cascade(cfg, args, tasks, qrels, rate if rate is not None else 0.5)
     runs = {s: {r["task_id"]: r for r in recs} for s, recs in _load_runs(cfg, args.dataset).items()}
     llm = _llm(cfg) if args.router.startswith("llm") or args.router == "adaptive_rag" else None
     router = build_router(args.router, cfg, llm, args.fixed, args.dataset)
@@ -316,7 +342,40 @@ def cmd_route(cfg, args):
     name = args.router if args.router != "fixed" else f"fixed_{args.fixed.replace(':', '__')}"
     if train_dataset:
         name = f"{name}_from_{train_dataset}"
-    write_jsonl(Path(cfg["runs_dir"]) / f"{args.dataset}_routes" / f"{name}.jsonl", out)
+    _save_route(cfg, args.dataset, name, tasks, qrels, out)
+
+
+def _route_cascade(cfg, args, tasks, qrels, rate):
+    if args.all_tasks:
+        raise SystemExit("Для сравнения каскада используйте срез с qrels без --all-tasks")
+
+    ids = {t.task_id for t in tasks}
+    runs = []
+    for strategy in (CASCADE_BASE, CASCADE_EXTRA):
+        path = _run_dir(cfg, args.dataset) / f"{strategy.replace(':', '__')}.jsonl"
+        if not path.is_file():
+            raise SystemExit(f"Нет {path}. Сначала выполните arag run --dataset {args.dataset} --strategies {strategy}")
+        records = {r["task_id"]: r for r in read_jsonl(path)}
+        if missing := ids - records.keys():
+            raise SystemExit(f"В {path} отсутствуют {len(missing)} задач среза")
+        runs.append(records)
+
+    llm = _llm(cfg) if args.router == "llm_chiq" else None
+    retrieval = cfg["retrieval"]
+    try:
+        out = cascade_run(tasks, qrels, *runs, args.router, rate=rate, llm=llm, model=cfg["llm"]["router_model"],
+                          history_turns=cfg["llm"]["max_history_turns"],
+                          history_window=cfg.get("search_history_window"),
+                          workers=_workers(cfg, args), k=retrieval["top_k"], rrf_k=retrieval["rrf_k"])
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    later = [r for t, r in zip(tasks, out) if t.user_turn > 1]
+    print(f"CHIQ подключён на {sum(r['chiq_applied'] for r in later)} из {len(later)} последующих ходов")
+    _save_route(cfg, args.dataset, args.router, tasks, qrels, out)
+
+
+def _save_route(cfg, dataset, name, tasks, qrels, out):
+    write_jsonl(Path(cfg["runs_dir"]) / f"{dataset}_routes" / f"{name}.jsonl", out)
     scores = per_query(qrels, records_to_run(out), cfg["eval"]["k_values"])
     slices, _ = _slices(tasks)
     rows = [{"router": name, "slice": sl} | _summ([r for r in out if f(r["task_id"])], scores)
@@ -355,13 +414,15 @@ def cmd_routes_summary(cfg, args):
             "router_ms": sum(r["latency_ms"].get("router", 0) for r in recs) / n,
             "latency_ms": sum(r["latency_ms"]["total"] for r in recs) / n,
             "rerank_pairs": sum(r.get("rerank_pairs", 0) for r in recs) / n,
+            "chiq_rate": sum(s.query == "chiq" or r.get("chiq_applied", False) for s, r in zip(st, recs)
+                             if by[r["task_id"]].history) / max(len(later), 1),
             "parse_errors": sum(r.get("rationale") == "parse_error" for r in recs),
         }
         rows.append(row)
     if not rows:
         raise SystemExit("нет файлов в runs/<dataset>_routes — сначала `arag route ...`")
     cols = ["router", "n", "ndcg_cut_5", "recall_10", "rewrite_rate", "rerank_rate", "dense_rate", "hybrid_rate",
-            "bm25_rate", "llm_tokens", "rerank_pairs", "router_ms", "latency_ms", "parse_errors"]
+            "bm25_rate", "llm_tokens", "rerank_pairs", "router_ms", "latency_ms", "chiq_rate", "parse_errors"]
     print(f"slice={args.slice}\n")
     _print_table(sorted(rows, key=lambda r: -r["ndcg_cut_5"]), cols)
     out = Path(cfg["runs_dir"]) / f"{args.dataset}_routes_summary_{args.slice}.csv"
@@ -551,7 +612,7 @@ def cmd_rerank_check(cfg, args):
 
 
 def cmd_llm_check(cfg, args):
-    """Без кэша: список моделей, тестовые rewrite и JSON-ответ роутера для каждой модели."""
+    """Без кэша: проверка API и моделей в настроенных ролях."""
     from .data import Task
     from .queries import QueryBuilder
     from .routers import LLMRouter
@@ -567,7 +628,7 @@ def cmd_llm_check(cfg, args):
         print(f"/v1/models: {len(available)} моделей\n  " + "\n  ".join(available) + "\n")
     except Exception as e:  # noqa: BLE001
         print(f"/v1/models: ОШИБКА {e!r}\nПроверьте LLM_BASE_URL, LLM_API_KEY и доступ к сети (VPN).")
-        return
+        raise SystemExit(1) from e
 
     roles = {r: c[f"{r}_model"] for r in ("rewrite", "router", "generator", "judge")}
     models = args.models or list(dict.fromkeys(roles.values()))
@@ -588,22 +649,25 @@ def cmd_llm_check(cfg, args):
         try:
             r = llm.chat(m, [{"role": "user", "content": "Reply with exactly one word: OK"}], max_tokens=64,
                          use_cache=False)
-            think = "<think>" in r.text or "</think>" in r.text
+            think = r.has_reasoning or "<think>" in r.text or "</think>" in r.text
             print(f"  ping: {r.text.strip()[:60]!r}  {r.latency_ms:.0f} ms, tokens {r.prompt_tokens}+"
                   f"{r.completion_tokens}, finish={r.finish_reason}{'  [в ответе есть thinking]' if think else ''}")
             if r.finish_reason == "length" or think:
                 print("  ! модель рассуждает (thinking): ответы будут медленными и могут обрезаться по max_tokens.")
+            ok_all &= bool(strip_think(r.text)) and r.finish_reason != "length"
 
             class NoCache:  # тестовые вызовы мимо кэша
                 def chat(self, model, messages, max_tokens=512, **kw):
                     return llm.chat(model, messages, max_tokens, use_cache=False, **kw)
 
-            q = QueryBuilder(NoCache(), m).build(task, "llm_rewrite")
-            print(f"  rewrite: {q.text!r}  {q.latency_ms:.0f} ms, completion {q.completion_tokens} tok")
-            route = LLMRouter(NoCache(), m, use_history=True).route(task)
-            parsed = route.rationale != "parse_error"
-            print(f"  router JSON: {'OK' if parsed else 'НЕ РАЗОБРАН'} → {route.strategy}  ({route.rationale[:60]})")
-            ok_all &= parsed
+            if "rewrite" in used_by or args.models:
+                q = QueryBuilder(NoCache(), m, c["max_history_turns"]).build(task, "llm_rewrite")
+                print(f"  rewrite: {q.text!r}  {q.latency_ms:.0f} ms, completion {q.completion_tokens} tok")
+            if "router" in used_by or args.models:
+                route = LLMRouter(NoCache(), m, use_history=True, max_history_turns=c["max_history_turns"]).route(task)
+                parsed = route.rationale != "parse_error"
+                print(f"  router JSON: {'OK' if parsed else 'НЕ РАЗОБРАН'} → {route.strategy}  ({route.rationale[:60]})")
+                ok_all &= parsed
         except Exception as e:  # noqa: BLE001
             ok_all = False
             msg = repr(e)
@@ -639,11 +703,15 @@ def cmd_llm_check(cfg, args):
                 print(f"  ОШИБКА: {repr(e)[:400]}")
                 print("  ! если ошибка про длину/размер — уменьшите dense.max_chars или dense.batch_size")
     print("\nвсё готово к прогонам" if ok_all else "\nесть проблемы, см. выше")
+    if not ok_all:
+        raise SystemExit(1)
 
 
 def main():
     p = argparse.ArgumentParser("arag")
     p.add_argument("--config")
+    p.add_argument("--history-window", choices=WINDOWS,
+                   help="ограничить историю на этапе поиска и писать в runs/history/<окно>/")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp):
@@ -677,9 +745,14 @@ def main():
     sp.add_argument("--by-domain", action="store_true")
     sp.add_argument("--slice", default="any", choices=["any", "all", "first_turn", "later_turns"])
 
+    sp = sub.add_parser("history-summary", help="сравнить одинаковые поисковые системы в окнах 0, 6 и all")
+    common(sp)
+    sp.add_argument("--n", type=int, default=10000, help="число bootstrap/перестановок")
+
     sp = sub.add_parser("oracle", help="лучшая стратегия на каждый запрос и верхняя граница")
     common(sp)
     sp.add_argument("--eps", type=float, default=0.05, help="допуск для cost-aware оракула")
+    sp.add_argument("--strategies", nargs="+", help="ограничить оракула выбранными фиксированными прогонами")
 
     sp = sub.add_parser("analyze", help="анализ датасета, срезов и оракула → markdown")
     common(sp)
@@ -696,9 +769,10 @@ def main():
     sp = sub.add_parser("route", help="оценить роутер")
     common(sp)
     sp.add_argument("--router", default="rule",
-                    choices=["fixed", "rule", "llm_nohist", "llm_hist", "llm_nohist_rewrite", "adaptive_rag",
-                             "oracle", "oracle_cheap"])
+                    choices=["fixed", "rule", "rule_bm25_dense", "llm_nohist", "llm_hist", "llm_nohist_rewrite", "adaptive_rag",
+                             "oracle", "oracle_cheap", *CASCADE_POLICIES])
     sp.add_argument("--fixed", default="last:hybrid+rerank")
+    sp.add_argument("--chiq-rate", type=float, help="целевая доля вызовов CHIQ на последующих ходах для chiq_ridge и chiq_random (0.5)")
     sp.add_argument("--train-dataset", choices=["mtrag", "mtragun"],
                     help="отдельный датасет обучения для adaptive_rag; без флага используется кросс-валидация")
 
@@ -729,10 +803,16 @@ def main():
 
     args = p.parse_args()
     cfg = load_config(args.config)
+    if args.history_window is not None:
+        supported = ("run", "route", "oracle", "eval", "analyze", "routes-summary", "significance")
+        if args.cmd not in supported:
+            p.error("--history-window применяется только к командам поиска. history-summary читает все три окна")
+        cfg = history_config(cfg, args.history_window)
     cmds = {"run": cmd_run, "eval": cmd_eval, "oracle": cmd_oracle, "analyze": cmd_analyze,
             "significance": cmd_significance, "route": cmd_route, "answer": cmd_answer, "llm-check": cmd_llm_check,
             "index": cmd_index, "rerank-check": cmd_rerank_check,
             "routes-summary": cmd_routes_summary, "answers-summary": cmd_answers_summary,
+            "history-summary": cmd_history_summary,
             "judge-calibrate": cmd_judge_calibrate}
     cmds[args.cmd](cfg, args)
 

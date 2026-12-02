@@ -19,6 +19,7 @@ class LLMResult:
     latency_ms: float
     cached: bool = False
     finish_reason: str = ""
+    has_reasoning: bool = False
 
 
 class LLM:
@@ -29,10 +30,12 @@ class LLM:
     """
 
     def __init__(self, base_url: str, api_key: str, cache_dir: str, temperature: float = 0.0,
-                 timeout: float = 120.0, max_retries: int = 5, extra_body: dict | None = None):
+                 timeout: float = 120.0, max_retries: int = 5, extra_body: dict | None = None, *,
+                 max_completion_tokens: int | None = None):
         self.client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=max_retries)
         self.temperature = temperature
         self.extra_body = extra_body or {}
+        self.max_completion_tokens = max_completion_tokens
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self.db = sqlite3.connect(Path(cache_dir) / "llm_cache.sqlite", check_same_thread=False)
@@ -47,6 +50,8 @@ class LLM:
 
     def chat(self, model: str, messages: list[dict], max_tokens: int = 512, use_cache: bool = True,
              **kw) -> LLMResult:
+        if self.max_completion_tokens is not None:
+            max_tokens = self.max_completion_tokens
         key = self._key(model, messages, max_tokens, kw)
         if use_cache:
             with self._lock:
@@ -60,12 +65,16 @@ class LLM:
             extra_body=self.extra_body or None, **kw
         )
         choice = resp.choices[0]
+        usage_details = getattr(resp.usage, "completion_tokens_details", None)
         res = LLMResult(
             text=choice.message.content or "",
             prompt_tokens=resp.usage.prompt_tokens if resp.usage else 0,
             completion_tokens=resp.usage.completion_tokens if resp.usage else 0,
             latency_ms=(time.perf_counter() - t0) * 1000,
             finish_reason=choice.finish_reason or "",
+            has_reasoning=bool(getattr(choice.message, "reasoning_content", None)
+                               or getattr(choice.message, "reasoning", None)
+                               or getattr(usage_details, "reasoning_tokens", 0)),
         )
         # пустой ответ, обрезанный по длине (обычно thinking съел max_tokens), не кэшируем
         if use_cache and not (res.finish_reason == "length" and not strip_think(res.text)):
@@ -134,6 +143,12 @@ def parse_json(text: str) -> dict:
         return json.loads(m.group(0))
     except json.JSONDecodeError:
         return {}
+
+
+def history_tail(turns: list[dict], window: int | None) -> list[dict]:
+    if window is None:
+        return turns
+    return turns[-window:] if window else []
 
 
 def format_history(turns: list[dict], max_turns: int | None = None) -> str:
