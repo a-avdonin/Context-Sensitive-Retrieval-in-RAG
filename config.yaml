@@ -30,16 +30,16 @@ llm:
   router_model: qwen3.8
   generator_model: gemma-4-26B-A4B-it
   judge_model: qwen3.8
-  temperature: 0.0
+  temperature: 0.3
   max_history_turns: null  # вся доступная история диалога
-  max_completion_tokens: 10000  # генерация на chat-вызов, включая thinking
+  max_completion_tokens: 15000  # генерация на chat-вызов, включая thinking
   timeout: 120
   max_retries: 5
-  workers: 8
+  workers: 5
 
   extra_body:
     chat_template_kwargs:
-      enable_thinking: true
+      enable_thinking: false
 
 routers:
   rule:                 # rewrite только для зависимых от контекста вопросов; reranker всегда
