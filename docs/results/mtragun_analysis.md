@@ -1,6 +1,6 @@
 # MTRAG-UN — анализ фиксированных стратегий
 
-Срез включает все ходы с qrels. Настройки формирования запросов приведены в [методике](../methodology.md#настройки-прогона).
+Срез включает все ходы с qrels. [Стратегии поиска](../methodology.md#стратегии-поиска)
 
 Задач с qrels: 332. Метрика: `ndcg_cut_5`. Стратегии: `chiq:hybrid`, `llm_rewrite:hybrid+rerank`, `chiq:hybrid+rerank`, `llm_rewrite:dense+rerank`, `chiq:bm25+rerank`, `chiq:dense+rerank`, `chiq:bm25`, `chiq:dense`, `llm_rewrite:bm25+rerank`, `llm_rewrite:hybrid`, `llm_rewrite:dense`, `last:hybrid+rerank`, `last:dense+rerank`, `last:bm25+rerank`, `llm_rewrite:bm25`, `last:hybrid`, `last:dense`, `user_concat:hybrid`, `last:bm25`, `user_concat:bm25`, `user_concat:dense`, `user_concat:hybrid+rerank`, `user_concat:dense+rerank`, `user_concat:bm25+rerank`.
 
