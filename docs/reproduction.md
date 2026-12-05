@@ -9,8 +9,6 @@
   arag run --dataset mtrag --strategies all
   arag run --dataset mtragun --strategies {last,user_concat,llm_rewrite,chiq}:{bm25,dense,hybrid}{,+rerank}
 
-  arag route --dataset mtrag --router chiq_random --chiq-rate 0.517037037
-  arag route --dataset mtragun --router chiq_random --chiq-rate 0.488673139
   arag route --dataset mtrag --router adaptive_rag --train-dataset mtragun
   arag route --dataset mtragun --router adaptive_rag --train-dataset mtrag
 
@@ -20,6 +18,7 @@
                   adaptive_rag llm_chiq chiq_ridge chiq_always; do
       arag route --dataset "$ds" --router "$router"
     done
+    arag route --dataset "$ds" --router chiq_random --chiq-rate 0.5
     arag answer --dataset "$ds" --run "runs/$ds/"*.jsonl "runs/${ds}_routes/"*.jsonl
   done
 )
