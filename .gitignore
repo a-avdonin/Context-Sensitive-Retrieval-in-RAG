@@ -219,6 +219,7 @@ __marimo__/
 
 # Project artifacts
 data/
+paper/
 runs/
 cache/
 .claude
